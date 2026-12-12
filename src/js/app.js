@@ -29,6 +29,10 @@
       items = G.parseItems(ta.value);
       return items.length ? items : ["항목을", "넣어 주세요"];
     }
+    // 멈출 때 글자 방향을 바로 세우면서 툭 바뀌지 않도록 덧그린 판을 살짝 겹쳐 보여 줌
+    var ov = document.createElement("canvas"), octx = ov.getContext("2d");
+    ov.className = "ov"; ov.setAttribute("aria-hidden", "true");
+    cv.parentNode.insertBefore(ov, cv.nextSibling);
     var lastW = 0;
     function fit() {
       var w = Math.min(cv.parentNode.clientWidth || 300, 400);
@@ -38,31 +42,34 @@
       W = w;
       cv.style.width = w + "px"; cv.style.height = w + "px";
       cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr);
+      ov.style.width = w + "px"; ov.style.height = w + "px";
+      ov.width = cv.width; ov.height = cv.height;
       draw();
     }
-    function draw() {
+    function draw(c) {
+      c = c || ctx;
       var list = readItems(), n = list.length, seg = Math.PI * 2 / n, r = W / 2 - 3, cx = W / 2;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, W);
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.clearRect(0, 0, W, W);
       var fs = Math.max(11, Math.min(20, Math.round(W / 16 - n * 0.25)));
       for (var i = 0; i < n; i++) {
         var a0 = -Math.PI / 2 + rot + i * seg;
-        ctx.beginPath(); ctx.moveTo(cx, cx); ctx.arc(cx, cx, r, a0, a0 + seg); ctx.closePath();
-        ctx.fillStyle = WHEEL[(n % WHEEL.length === 1 && i === n - 1) ? 4 : i % WHEEL.length];
-        ctx.fill();
-        ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
-        ctx.save();
-        var mid = a0 + seg / 2, flip = false; // 회전 중에도 글자 방향이 바뀌지 않게 항상 바깥쪽을 향함
-        ctx.translate(cx, cx); ctx.rotate(flip ? mid + Math.PI : mid);
-        ctx.fillStyle = "#191f28"; ctx.font = "700 " + fs + "px 'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif";
-        ctx.textAlign = flip ? "left" : "right"; ctx.textBaseline = "middle";
+        c.beginPath(); c.moveTo(cx, cx); c.arc(cx, cx, r, a0, a0 + seg); c.closePath();
+        c.fillStyle = WHEEL[(n % WHEEL.length === 1 && i === n - 1) ? 4 : i % WHEEL.length];
+        c.fill();
+        c.strokeStyle = "#fff"; c.lineWidth = 2; c.stroke();
+        c.save();
+        var mid = a0 + seg / 2, flip = Math.cos(mid) < -0.0001;
+        c.translate(cx, cx); c.rotate(flip ? mid + Math.PI : mid);
+        c.fillStyle = "#191f28"; c.font = "700 " + fs + "px 'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif";
+        c.textAlign = flip ? "left" : "right"; c.textBaseline = "middle";
         var label = list[i], maxW = r * 0.68;
-        while (label.length > 1 && ctx.measureText(label).width > maxW) label = label.slice(0, -1);
+        while (label.length > 1 && c.measureText(label).width > maxW) label = label.slice(0, -1);
         if (label !== list[i]) label = label.slice(0, -1) + "…";
-        ctx.fillText(label, flip ? -(r - 14) : r - 14, 0);
-        ctx.restore();
+        c.fillText(label, flip ? -(r - 14) : r - 14, 0);
+        c.restore();
       }
-      ctx.beginPath(); ctx.arc(cx, cx, r, 0, Math.PI * 2); ctx.lineWidth = 6; ctx.strokeStyle = "#fff"; ctx.stroke();
+      c.beginPath(); c.arc(cx, cx, r, 0, Math.PI * 2); c.lineWidth = 6; c.strokeStyle = "#fff"; c.stroke();
     }
     function saveAndHash() {
       store(KEY, ta.value);
@@ -93,9 +100,15 @@
       function finish() {
         if (ended) return; ended = true;
         rot = to % (Math.PI * 2);
-        cv.style.transition = "none";
-        draw();
-        cv.style.transform = "translateZ(0)";
+        ov.style.left = cv.offsetLeft + "px"; ov.style.top = cv.offsetTop + "px";
+        draw(octx);
+        ov.classList.add("show");
+        setTimeout(function () {
+          cv.style.transition = "none";
+          draw();
+          cv.style.transform = "translateZ(0)";
+          ov.classList.remove("show");
+        }, 300);
         spinning = false; el.classList.remove("spinning");
         var win = list[G.wheelIndex(rot, n)];
         out.innerHTML = '<div class="win"><small>결과</small><b>' + esc(win) + "</b></div>";
