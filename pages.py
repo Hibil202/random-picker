@@ -9,7 +9,7 @@ def wheel_box(key, items, presets, title="룰렛 돌리기"):
 <button type="button" class="hub" data-spin>START</button></div>
 <div class="wres" aria-live="polite"></div>
 <p class="hist"></p>
-<button type="button" class="btn" data-spin>🎯 {title}</button>
+<button type="button" class="btn" data-spin>{title}</button>
 <h2 class="sr">항목 고치기</h2>
 <p class="lab">빠르게 채우기</p>
 <div class="presets">{chips}</div>
@@ -49,7 +49,7 @@ LADDER = """<div class="card tool" data-tool="ladder">
 <div class="lgrid lresults"></div>
 <div class="presets"><button type="button" data-fill="one">당첨 1명</button><button type="button" data-fill="two">당첨 2명</button><button type="button" data-fill="coffee">커피 쏘기</button><button type="button" data-fill="order">순서 정하기</button></div>
 <label class="chk"><input type="checkbox" class="lhide" checked> 결과를 가려 두고 하나씩 열기</label>
-<button type="button" class="btn lgo">🪜 사다리 만들기</button>
+<button type="button" class="btn lgo">사다리 만들기</button>
 </div>
 <div class="lad-board" hidden>
 <p class="small">위의 이름을 누르면 사다리를 타고 내려가요.</p>
@@ -70,7 +70,7 @@ DRAW = """<div class="card tool" data-tool="draw">
 수아</textarea></label>
 <label class="f"><span class="t">뽑을 인원</span><input class="dk" type="number" inputmode="numeric" min="1" max="100" value="1"></label>
 <label class="chk"><input type="checkbox" class="dkeep"> 뽑힌 사람은 목록에서 빼기 (차례로 계속 뽑을 때)</label>
-<button type="button" class="btn dgo">🎟️ 제비뽑기</button>
+<button type="button" class="btn dgo">제비뽑기</button>
 <div class="dout" aria-live="polite"></div>
 <p class="dleft small"></p>
 <div class="res-act"><button type="button" class="btn-sub dcopy">결과 복사</button><span class="share-msg dmsg"></span></div>
@@ -89,7 +89,7 @@ TEAM = """<div class="card tool" data-tool="team">
 <label><input type="radio" name="tmode" value="teams" checked> 팀 수로 나누기</label>
 <label><input type="radio" name="tmode" value="size"> 한 팀 인원으로 나누기</label></div></fieldset>
 <label class="f"><span class="t tklabel">팀 수</span><input class="tk" type="number" inputmode="numeric" min="1" max="50" value="2"></label>
-<button type="button" class="btn tgo">👥 팀 나누기</button>
+<button type="button" class="btn tgo">팀 나누기</button>
 <div class="tout" aria-live="polite"></div>
 <div class="res-act"><button type="button" class="btn-sub tcopy">결과 복사</button><span class="share-msg tmsg"></span></div>
 </div>"""
@@ -100,10 +100,10 @@ NUMBER = """<div class="card tool" data-tool="number">
 <label class="f"><span class="t">뽑을 개수</span><input class="ncnt" type="number" inputmode="numeric" min="1" max="1000" value="1"></label>
 <label class="chk"><input type="checkbox" class="nuniq" checked> 같은 숫자 안 나오게</label>
 <label class="chk"><input type="checkbox" class="nsort"> 작은 수부터 정렬</label>
-<button type="button" class="btn ngo">🔢 숫자 뽑기</button>
+<button type="button" class="btn ngo">숫자 뽑기</button>
 <h2>로또 번호 생성기</h2>
 <div class="row"><label class="f"><span class="t">게임 수</span><select class="nsets"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select></label>
-<div class="f" style="display:flex;align-items:flex-end"><button type="button" class="btn nlotto">🍀 로또 번호 뽑기</button></div></div>
+<div class="f" style="display:flex;align-items:flex-end"><button type="button" class="btn nlotto">로또 번호 뽑기</button></div></div>
 <div class="nout" aria-live="polite"></div>
 <div class="res-act"><button type="button" class="btn-sub ncopy">결과 복사</button><span class="share-msg nmsg"></span></div>
 </div>"""

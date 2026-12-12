@@ -86,7 +86,7 @@ def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None):
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{e(title)}</title>
 <meta name="description" content="{e(desc)}">
 <link rel="canonical" href="{e(url)}">
@@ -98,7 +98,10 @@ def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None):
 <meta property="og:locale" content="ko_KR">
 <meta property="og:image" content="{BASE}/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#7048e8">
+<meta name="theme-color" content="#f2f4f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101013" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css?v={VER}">
 {head_extra()}
@@ -153,7 +156,7 @@ def tool_page(t):
            f'<h1>{e(t["h1"])}</h1><p class="lead">{e(t["lead"])}</p>')
     body = f"""{top}
 {t['form']}
-<div class="share"><button type="button" class="btn-sub" data-share>📤 공유하기</button><span class="share-msg" aria-live="polite"></span></div>
+<div class="share"><button type="button" class="btn-sub" data-share>공유하기</button><span class="share-msg" aria-live="polite"></span></div>
 <div class="ad"></div>
 <article class="content">
 {t['content']}

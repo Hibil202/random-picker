@@ -11,3 +11,8 @@
     });
   });
 })();
+// 지금 보고 있는 탭을 가운데로
+(function () {
+  var t = document.querySelector(".tabs"), on = t && t.querySelector(".on");
+  if (on) t.scrollLeft = on.offsetLeft - (t.clientWidth - on.clientWidth) / 2;
+})();
