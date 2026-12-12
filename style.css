@@ -218,3 +218,5 @@ footer.bot .sisl{margin-bottom:6px}
 .rcount.champ{font-size:40px;padding:0 24px;text-align:center;word-break:break-all}
 .rcount.champ.on{animation:countwin 2.6s var(--ease) both}
 @keyframes countwin{0%{opacity:0;transform:scale(.6)}12%{opacity:1;transform:scale(1.06)}20%{transform:scale(1)}80%{opacity:1}100%{opacity:0;transform:translateY(-20px)}}
+.race .rgl{position:absolute;inset:0;width:100%;height:100%;display:block}
+.race .rstage.is3d .rcv{background:transparent}

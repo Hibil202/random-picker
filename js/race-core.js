@@ -63,10 +63,16 @@
       movers.push({ k: "seesaw", body: b, x: x, y: y, len: len });
       shapes.push({ k: "pivot", x: x, y: y });
     }
-    function trapdoor(y, period, open) {
-      var L = add(Bodies.rectangle(94, y, 172, 10, Object.assign({}, STATIC, { angle: 0.16, chamfer: { radius: 4.5 } })));
-      var Rb = add(Bodies.rectangle(266, y, 172, 10, Object.assign({}, STATIC, { angle: -0.16, chamfer: { radius: 4.5 } })));
-      movers.push({ k: "trap", L: L, R: Rb, y: y, period: period, open: open, ph: rand() * period });
+    // 진자 망치: 축에 매달린 망치가 좌우로 크게 흔들리며 공을 쳐 냄
+    function hammer(px, py, len, hr, amp, period) {
+      var rod = Bodies.rectangle(px, py + len / 2, 10, len, { chamfer: { radius: 4.5 } });
+      var head = Bodies.rectangle(px, py + len, hr * 2.6, hr * 1.7, { chamfer: { radius: 8 }, label: "hammer" });
+      var b = Body.create({ parts: [rod, head], isStatic: true, friction: 0.02, restitution: 0.55, label: "hammer" });
+      add(b);
+      var m = { k: "hammer", body: b, x: px, y: py, len: len, hr: hr, amp: amp, period: period, ph: rand() * Math.PI * 2, ang: 0 };
+      movers.push(m);
+      shapes.push({ k: "pivot", x: px, y: py, big: 1 });
+      return m;
     }
     function booster(x1, y1, x2, y2, power) {
       var dx = x2 - x1, dy = y2 - y1, len = Math.sqrt(dx * dx + dy * dy);
@@ -139,11 +145,11 @@
       for (var x2 = 40 + o2; x2 <= 320; x2 += 48) if (!nearBump([[84, 2318], [276, 2318]], x2, y2)) peg(x2, y2, 5);
     }
     bumper(84, 2318, 13); bumper(276, 2318, 13);
-    paddle(70, 290, 2450, 90, 2600);
+    paddle(70, 290, 2430, 90, 2600);
     portal(336, 2392, 8, 180, 1930, "back");
 
-    // ---- 8. 함정 문 → 마지막 깔때기 → 결승 ----
-    trapdoor(2575, 1800, 800);
+    // ---- 8. 진자 망치 → 마지막 깔때기 → 결승 ----
+    hammer(180, 2478, 80, 18, 1.0, 1500);
     seg(8, 2600, 140, 2650); seg(352, 2600, 220, 2650);
 
     // ---- 공 ----
@@ -175,6 +181,17 @@
           bumpers.forEach(function (o) { if (o.body === bump) o.hit = t; });
           hits.push({ k: "bump", x: bump.position.x, y: bump.position.y });
         }
+        var ham = a.label === "hammer" || (a.parent && a.parent.label === "hammer") ? a : b.label === "hammer" || (b.parent && b.parent.label === "hammer") ? b : null;
+        if (ham && ball && t - (ball.smashed || -9999) > 500) {
+          ball.smashed = t;
+          var hm = movers.filter(function (o) { return o.k === "hammer"; })[0];
+          var sp = Math.abs(hm.body.angularVelocity) * hm.len;
+          if (sp > 0.8) {
+            var dir = hm.body.angularVelocity > 0 ? -1 : 1; // 망치가 움직이는 쪽으로 날려 보냄
+            Body.setVelocity(ball, { x: ball.velocity.x + dir * (1.5 + sp * 0.6), y: ball.velocity.y - 1.5 - rand() * 2 });
+            hits.push({ k: "smash", x: ball.position.x, y: ball.position.y, who: ball.who });
+          }
+        }
       });
     });
 
@@ -201,18 +218,15 @@
           var lim = 0.42;
           if (m.body.angle > lim) { Body.setAngle(m.body, lim); Body.setAngularVelocity(m.body, Math.min(0, m.body.angularVelocity)); }
           if (m.body.angle < -lim) { Body.setAngle(m.body, -lim); Body.setAngularVelocity(m.body, Math.max(0, m.body.angularVelocity)); }
-        } else if (m.k === "trap") {
-          var c = (t + m.ph) % m.period, o = 0;
-          var ramp = 180, oe = m.period - m.open;
-          if (c > oe - ramp && c < oe) o = (c - (oe - ramp)) / ramp;
-          else if (c >= oe) o = c > m.period - ramp ? (m.period - c) / ramp : 1;
-          var gap = o * 50;
-          var lx = 94 - gap, rx = 266 + gap;
-          Body.setVelocity(m.L, { x: (lx - m.L.position.x) / k, y: 0 });
-          Body.setVelocity(m.R, { x: (rx - m.R.position.x) / k, y: 0 });
-          Body.setPosition(m.L, { x: lx, y: m.y });
-          Body.setPosition(m.R, { x: rx, y: m.y });
-          m.o = o;
+        } else if (m.k === "hammer") {
+          var a = m.amp * Math.sin(t / m.period * Math.PI * 2 + m.ph);
+          var da = a - m.ang;
+          Body.rotate(m.body, da, { x: m.x, y: m.y });
+          Body.setAngularVelocity(m.body, da / k);
+          // 회전으로 생긴 무게중심 이동을 속도로 알려 줘야 공이 제대로 튕김
+          var c = m.body.position, ox = c.x - m.x, oy = c.y - m.y;
+          Body.setVelocity(m.body, { x: -oy * da / k, y: ox * da / k });
+          m.ang = a;
         }
       });
     }
@@ -277,7 +291,6 @@
         // 끼임 감지: 2초 동안 거의 못 내려가면 살짝 튕겨 줌
         if (started) {
           if (p.y > B.best + 4) { B.best = p.y; B.still = 0; }
-          else if (p.y > 2530 && p.y < 2580) B.still = 0; // 함정 문 위에서 기다리는 중
           else B.still += STEP;
           if (B.still > 2200) {
             B.still = 0; B.nudges++;
