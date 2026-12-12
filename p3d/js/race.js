@@ -561,7 +561,7 @@
         glc = document.createElement("canvas"); glc.className = "rgl"; glc.setAttribute("aria-hidden", "true");
         stage.insertBefore(glc, cv);
         var r = window.GollaRace3D && window.GollaRace3D.create(glc);
-        if (!r) { glc.remove(); glc = null; dbg("no webgl"); return; }
+        if (!r) { var tc = document.createElement("canvas"); dbg("no webgl w1=" + !!tc.getContext("webgl") + " w2=" + !!document.createElement("canvas").getContext("webgl2")); glc.remove(); glc = null; return; }
         glc.addEventListener("webglcontextlost", function (e) { e.preventDefault(); r3 = null; if (glc) glc.remove(); glc = null; stage.classList.remove("is3d"); fit(); wake(300); });
         r3 = r; stage.classList.add("is3d");
         r3build(); fit(); wake(1500); dbg("ok");
