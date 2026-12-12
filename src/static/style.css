@@ -74,10 +74,11 @@ p.lead{color:var(--mute);font-size:16px;margin:0 0 18px}
 .share-msg{font-size:13px;color:var(--mute)}
 
 /* 결과 */
-.win{text-align:center;background:var(--hl);border-radius:20px;padding:18px 12px;margin:14px 0 6px}
+.win{min-height:98px;text-align:center;background:var(--hl);border-radius:20px;padding:18px 12px;margin:14px 0 6px}
 .win small{display:block;color:var(--brand);font-size:13px;font-weight:700;opacity:.8}
 .win b{display:block;font-size:32px;line-height:1.25;font-weight:800;letter-spacing:-.03em;color:var(--brand);word-break:break-all;margin-top:2px}
-.roll{text-align:center;font-size:30px;font-weight:800;letter-spacing:-.03em;padding:22px 0;color:var(--text)}
+.roll{display:flex;align-items:center;justify-content:center;min-height:98px;margin:14px 0 6px;border-radius:20px;background:var(--fill);font-size:30px;font-weight:800;letter-spacing:-.03em;color:var(--text)}
+.dout:empty~.res-act,.tout:empty~.res-act,.nout:empty~.res-act,.dout:empty~.dleft{display:none}
 .roll span{display:inline-block;animation:flick .14s var(--ease)}
 .wait{text-align:center;color:var(--mute);font-weight:600;margin:16px 0;animation:breathe 1s ease-in-out infinite}
 p.warn{background:var(--warn);padding:12px 14px;border-radius:14px;font-size:14px;margin:12px 0 0}
