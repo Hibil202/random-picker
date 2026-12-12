@@ -2,6 +2,7 @@
 (function () {
   var el = document.querySelector('[data-tool="race"]');
   if (!el) return;
+  var SRC = (document.currentScript && document.currentScript.src) || "";
   // 예전 첫 화면(룰렛) 공유 주소로 들어오면 룰렛으로 보냄
   if (/^#i=/.test(location.hash)) { location.replace("roulette/" + location.hash); return; }
   if (!window.Matter || !window.GollaRace || !window.Golla) return;
@@ -77,6 +78,7 @@
       if (cols.indexOf(p) < 0) { cols[i] = p; colors[names[i]] = p; break; }
     }
     b.querySelector("i").style.background = cols[i];
+    if (race && phase === "idle" && r3) { race.balls.forEach(function (B) { B.col = cols[B.who]; }); r3build(); wake(300); }
     b.classList.remove("bump"); void b.offsetWidth; b.classList.add("bump");
     save();
     if (race && phase === "idle") race.balls.forEach(function (B) { B.col = cols[B.who]; });
@@ -99,12 +101,15 @@
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
     cv.style.width = w + "px"; cv.style.height = h + "px";
     scale = w / WW; viewH = h / scale;
-    if (!running) draw(performance.now());
+    if (r3) { r3.resize(w, h, dpr); viewH = r3.viewHeight(); }
+    if (!running && race) { if (r3) draw3d(performance.now()); else draw(performance.now()); }
   }
 
   // ---------------------------------------------------------------- 레이스 상태
   var race = null, phase = "idle", mode = "first", decided = null, finCount = 0, resultAt = 0;
-  var IDLE = 40, camY = 40, slow = 1, acc = 0, last = 0, running = false, quietUntil = 0;
+  var IDLE = 40, camY = 40, camV = 0, camX = 180, camXV = 0, lookX = 180, lookXV = 0, zoom = 1, shake = 0;
+  var slow = 1, acc = 0, last = 0, running = false, quietUntil = 0;
+  var r3 = null, glc = null;
   var trails = [], confetti = [], sparks = [], toastTimer = 0, lastToast = 0, rankStr = "", rankAt = 0;
   function busy() { return phase === "count" || phase === "run"; }
 
@@ -114,6 +119,8 @@
     race = RC.create(M, { names: names, rand: rand, order: order });
     race.balls.forEach(function (B) { B.col = cols[B.who]; B.name = names[B.who]; });
     trails = race.balls.map(function () { return []; });
+    snap(); lerpState(0);
+    if (r3) r3build();
     decided = null; finCount = 0; slow = 1; acc = 0; confetti = []; sparks = [];
   }
   function preview() {
@@ -132,6 +139,7 @@
     save(); renderChips();
     build();
     for (var i = 0; i < 160; i++) race.step(); // 공을 출발 상자에 미리 가라앉힘
+    snap(); lerpState(0);
     mode = (el.querySelector('input[name="rmode"]:checked') || {}).value || "first";
     phase = "count"; camY = IDLE;
     el.classList.add("racing"); el.classList.remove("finished");
@@ -232,6 +240,10 @@
         toast((h.kind === "back" ? "↩️ " + names[h.who] + " 되돌아가기!" : "🌀 " + names[h.who] + " 지름길!"));
         puff(h.x, h.y, h.kind === "back" ? "#f04452" : "#7048e8");
         puff(h.tx, h.ty, h.kind === "back" ? "#f04452" : "#7048e8");
+      } else if (h.k === "smash") {
+        toast("🔨 " + names[h.who] + " 날아감!");
+        puff(h.x, h.y, "#7048e8", 14);
+        shake = Math.max(shake, 7); buzz(25);
       } else if (h.k === "bump") puff(h.x, h.y, "#ff6b9a", 5);
       else if (h.k === "jump") puff(h.x, h.y, "#fe9800", 5);
     });
@@ -252,32 +264,45 @@
   }
 
   // ---------------------------------------------------------------- 카메라와 슬로 모션
+  // 부드럽게 따라가기 (스프링처럼 속도까지 이어지게)
+  function damp(cur, target, vel, st, dt) {
+    var w = 2 / st, x = w * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    var ch = cur - target, tmp = (vel + w * ch) * dt;
+    return [target + (ch + tmp) * e, (vel - w * tmp) * e];
+  }
   function camera(dt) {
     var live = race.balls.filter(function (B) { return !B.done; });
-    var target = IDLE;
+    var target = IDLE, fx = WW / 2;
     if (phase === "run" || phase === "done") {
       if (!live.length) target = FIN + 110 - viewH;
       else {
-        var lead = live.reduce(function (a, b) { return b.body.position.y > a.body.position.y ? b : a; });
-        var tail = live.reduce(function (a, b) { return b.body.position.y < a.body.position.y ? b : a; });
+        var lead = live.reduce(function (a, b) { return b.ry > a.ry ? b : a; });
+        var tail = live.reduce(function (a, b) { return b.ry < a.ry ? b : a; });
         var focus = (mode === "last" && race.finished.length > 0) ? tail : lead;
-        target = focus.body.position.y - viewH * 0.42;
+        target = focus.ry - viewH * 0.42;
+        fx = focus.rx;
       }
     }
     target = Math.max(IDLE, Math.min(FIN + 110 - viewH, target));
-    camY += (target - camY) * (1 - Math.exp(-dt / 200));
+    var s = dt / 1000, r;
+    r = damp(camY, target, camV, 0.42, s); camY = r[0]; camV = r[1];
+    r = damp(camX, WW / 2 + (fx - WW / 2) * 0.32, camXV, 0.8, s); camX = r[0]; camXV = r[1];
+    r = damp(lookX, WW / 2 + (fx - WW / 2) * 0.12, lookXV, 0.8, s); lookX = r[0]; lookXV = r[1];
     // 승부가 갈리는 순간 느리게
     var want = 1;
     if (phase === "run" && decided === null) {
-      var y = live.map(function (B) { return B.body.position.y; }).sort(function (a, b) { return b - a; });
+      var y = live.map(function (B) { return B.ry; }).sort(function (a, b) { return b - a; });
       if (mode === "first" && y.length > 1 && y[0] > FIN - 150 && y[0] - y[1] < 70) want = 0.35;
       if (mode === "last" && live.length === 2 && y[1] > FIN - 220) want = 0.35;
     }
     slow += (want - slow) * Math.min(1, dt / 160);
+    var wz = 1 + 0.25 * (1 - slow) / 0.65;
+    zoom += (wz - zoom) * Math.min(1, dt / 300);
+    shake *= Math.exp(-dt / 140);
   }
 
   // ---------------------------------------------------------------- 그리기
-  var CAPS = [[180, 270, "핀볼 숲"], [180, 740, "풍차"], [300, 960, "점프대"], [180, 1440, "갈림길"], [44, 1724, "지름길"], [180, 2085, "시소"], [180, 2530, "함정 문"]];
+  var CAPS = [[180, 270, "핀볼 숲"], [180, 740, "풍차"], [300, 960, "점프대"], [180, 1440, "갈림길"], [44, 1724, "지름길"], [180, 2085, "시소"], [318, 2505, "진자 망치"]];
   function line(x1, y1, x2, y2, w, c) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineWidth = w; ctx.strokeStyle = c; ctx.stroke(); }
   function rodAt(x, y, ang, len, w, c) { var dx = Math.cos(ang) * len / 2, dy = Math.sin(ang) * len / 2; line(x - dx, y - dy, x + dx, y + dy, w, c); }
   function vis(y, pad) { return y > camY - (pad || 40) && y < camY + viewH + (pad || 40); }
@@ -353,24 +378,29 @@
     race.movers.forEach(function (m) {
       if (m.k === "mill") {
         if (!vis(m.y, m.r + 20)) return;
-        for (var i = 0; i < m.arms; i++) rodAt(m.x, m.y, m.body.angle + Math.PI * i / m.arms, m.r * 2, 10, theme.brand);
+        for (var i = 0; i < m.arms; i++) rodAt(m.x, m.y, m.rang + Math.PI * i / m.arms, m.r * 2, 10, theme.brand);
         ctx.beginPath(); ctx.arc(m.x, m.y, 7, 0, 6.2832); ctx.fillStyle = theme.card; ctx.fill();
         ctx.lineWidth = 3; ctx.strokeStyle = theme.brand; ctx.stroke();
-      } else if (m.k === "paddle") { if (vis(m.y)) rodAt(m.body.position.x, m.y, 0, m.len, 10, "#fe9800"); }
+      } else if (m.k === "paddle") { if (vis(m.y)) rodAt(m.rpx, m.y, 0, m.len, 10, "#fe9800"); }
       else if (m.k === "seesaw") {
         if (!vis(m.y)) return;
-        rodAt(m.x, m.y, m.body.angle, m.len, 10, "#18a5a5");
+        rodAt(m.x, m.y, m.rang, m.len, 10, "#18a5a5");
         ctx.beginPath(); ctx.moveTo(m.x, m.y); ctx.lineTo(m.x - 10, m.y + 18); ctx.lineTo(m.x + 10, m.y + 18); ctx.closePath(); ctx.fillStyle = theme.course; ctx.fill();
-      } else if (m.k === "trap") {
-        if (!vis(m.y)) return;
-        rodAt(m.L.position.x, m.y, 0.16, 172, 10, "#f04452");
-        rodAt(m.R.position.x, m.y, -0.16, 172, 10, "#f04452");
+      } else if (m.k === "hammer") {
+        if (!vis(m.y, 120)) return;
+        var a = m.rang, hx = m.x - Math.sin(a) * m.len, hy = m.y + Math.cos(a) * m.len;
+        line(m.x, m.y, hx, hy, 8, "#4e5968");
+        ctx.save(); ctx.translate(hx, hy); ctx.rotate(a);
+        ctx.fillStyle = "#7048e8"; roundRect(-m.hr * 1.3, -m.hr * 0.85, m.hr * 2.6, m.hr * 1.7, 7); ctx.fill();
+        ctx.fillStyle = "#ffd43b"; ctx.fillRect(-m.hr * 0.9, -m.hr * 0.85, m.hr * 0.34, m.hr * 1.7); ctx.fillRect(m.hr * 0.56, -m.hr * 0.85, m.hr * 0.34, m.hr * 1.7);
+        ctx.restore();
+        ctx.beginPath(); ctx.arc(m.x, m.y, 8, 0, 6.2832); ctx.fillStyle = "#4e5968"; ctx.fill();
       }
     });
     // 공 자취
     race.balls.forEach(function (B, i) {
       if (B.done) return;
-      var p = B.body.position, tr = trails[i];
+      var p = { x: B.rx, y: B.ry }, tr = trails[i];
       tr.push(p.x, p.y); if (tr.length > 16) tr.splice(0, 2);
       if (!vis(p.y) || tr.length < 4) return;
       ctx.beginPath(); ctx.moveTo(tr[0], tr[1]);
@@ -383,7 +413,7 @@
     race.balls.forEach(function (B) {
       var x, y;
       if (B.done) { var per = Math.floor((WW - 30) / (R * 2 + 4)); x = 18 + R + ((B.place - 1) % per) * (R * 2 + 4); y = FIN + 52 + Math.floor((B.place - 1) / per) * (R * 2 + 4); }
-      else { x = B.body.position.x; y = B.body.position.y; }
+      else { x = B.rx; y = B.ry; }
       if (!vis(y)) return;
       ctx.beginPath(); ctx.arc(x, y, R, 0, 6.2832); ctx.fillStyle = B.col; ctx.fill();
       ctx.beginPath(); ctx.arc(x - R * 0.35, y - R * 0.38, R * 0.32, 0, 6.2832); ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.fill();
@@ -404,6 +434,8 @@
       ctx.fillStyle = c.c; ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h); ctx.restore();
     });
   }
+  // 코스 좌표 → 화면 좌표
+  function scr(x, y, z) { return r3 ? r3.project(x, y, z) : [x * scale, (y - camY) * scale]; }
   function labels() {
     var s = race.standings(), show = {};
     var n = names.length;
@@ -412,7 +444,9 @@
     ctx.font = "700 12px Pretendard Variable,Pretendard,-apple-system,sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     race.balls.forEach(function (B) {
       if (B.done || !show[B.who]) return;
-      var x = B.body.position.x * scale, y = (B.body.position.y - camY) * scale - race.R * scale - 11;
+      var q = scr(B.rx, B.ry - race.R, r3 ? r3.D / 2 + race.R : 0);
+      if (!q) return;
+      var x = q[0], y = q[1] - (r3 ? 13 : 11);
       if (y < -10 || y > cssH + 10) return;
       var w = ctx.measureText(B.name).width + 12;
       x = Math.max(w / 2 + 4, Math.min(cssW - w / 2 - 18, x));
@@ -429,17 +463,34 @@
     ctx.fillStyle = theme.fill2; roundRect(x - 3, Y(camY), 6, Math.max(8, Y(camY + viewH) - Y(camY)), 3); ctx.fill();
     ctx.globalAlpha = 1;
     race.balls.forEach(function (B) {
-      var y = B.done ? hi : B.body.position.y;
+      var y = B.done ? hi : B.ry;
       ctx.beginPath(); ctx.arc(x, Y(y), 3, 0, 6.2832); ctx.fillStyle = B.col; ctx.fill();
     });
   }
 
   // ---------------------------------------------------------------- 움직임 루프
+  // 물리는 1/120초씩 가고, 화면은 그 사이를 이어 그려 끊김 없이 보이게 함
+  function snap() {
+    race.balls.forEach(function (B) { B.px = B.body.position.x; B.py = B.body.position.y; });
+    race.movers.forEach(function (m) { m.pa = m.body.angle; m.ppx = m.body.position.x; });
+  }
+  function lerpState(a) {
+    race.balls.forEach(function (B) {
+      var p = B.body.position;
+      if (B.done || B.px == null || Math.abs(p.y - B.py) > 60) { B.rx = p.x; B.ry = p.y; }
+      else { B.rx = B.px + (p.x - B.px) * a; B.ry = B.py + (p.y - B.py) * a; }
+    });
+    race.movers.forEach(function (m) {
+      m.rang = m.pa == null ? m.body.angle : m.pa + (m.body.angle - m.pa) * a;
+      m.rpx = m.ppx == null ? m.body.position.x : m.ppx + (m.body.position.x - m.ppx) * a;
+    });
+  }
   function step(dt) {
     acc += dt * slow;
     var k = 0;
-    while (acc >= STEP && k < 6) { race.step(); acc -= STEP; k++; }
+    while (acc >= STEP && k < 6) { snap(); race.step(); acc -= STEP; k++; }
     if (k === 6) acc = 0; // 너무 밀리면 버림 (느린 기기에서 멈추지 않게)
+    lerpState(acc / STEP);
   }
   function frame(ts) {
     var dt = last ? Math.min(50, ts - last) : 16; last = ts;
@@ -452,7 +503,7 @@
       sparks = sparks.filter(function (p) { return p.life > 0; });
       confetti.forEach(function (c) { c.x += c.vx; c.y += c.vy; c.vy += 0.22; c.vx *= 0.99; c.r += c.vr; c.life -= dt / 2600; });
       confetti = confetti.filter(function (c) { return c.life > 0 && c.y < cssH + 20; });
-      draw(ts);
+      if (r3) draw3d(ts); else draw(ts);
     }
     if (ts < quietUntil || busy() || confetti.length) { requestAnimationFrame(frame); }
     else { running = false; last = 0; }
@@ -460,6 +511,60 @@
   function wake(ms) {
     quietUntil = Math.max(quietUntil, performance.now() + ms);
     if (!running) { running = true; last = 0; requestAnimationFrame(frame); }
+  }
+
+  // ---------------------------------------------------------------- 3D 화면
+  function r3build() { if (r3 && race) r3.build(race, theme, { col: function (B) { return B.col; }, name: function (B) { return B.name; } }); }
+  function draw3d() {
+    if (!race) return;
+    var sx = shake ? (rand() - 0.5) * shake : 0, sy = shake ? (rand() - 0.5) * shake : 0;
+    r3.render({ cx: camX + sx, cy: camY + viewH / 2 + sy, lx: lookX + sx, zoom: zoom });
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+    // 구역 이름
+    ctx.font = "700 11px Pretendard Variable,Pretendard,-apple-system,sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = theme.mute; ctx.globalAlpha = 0.75;
+    CAPS.forEach(function (c) { var q = scr(c[0], c[1], 0); if (q && q[1] > -20 && q[1] < cssH + 20) ctx.fillText(c[2], q[0], q[1]); });
+    ctx.globalAlpha = 1;
+    // 불꽃
+    sparks.forEach(function (p) {
+      var q = scr(p.x, p.y, r3.D); if (!q) return;
+      ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.c;
+      ctx.beginPath(); ctx.arc(q[0], q[1], 2.6, 0, 6.2832); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+    // 도착한 공 등수
+    var R = race.R, per = Math.floor((WW - 30) / (R * 2 + 4));
+    ctx.font = "800 10px Pretendard Variable,Pretendard,-apple-system,sans-serif"; ctx.fillStyle = theme.text;
+    race.balls.forEach(function (B) {
+      if (!B.done) return;
+      var x = 18 + R + ((B.place - 1) % per) * (R * 2 + 4), y = FIN + 52 + Math.floor((B.place - 1) / per) * (R * 2 + 4);
+      var q = scr(x, y - R - 5, r3.D / 2 + R); if (q && q[1] > 0 && q[1] < cssH) ctx.fillText(String(B.place), q[0], q[1]);
+    });
+    labels();
+    minimap();
+    confetti.forEach(function (c) {
+      ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.r); ctx.globalAlpha = Math.max(0, Math.min(1, c.life * 1.5));
+      ctx.fillStyle = c.c; ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h); ctx.restore();
+    });
+  }
+  function load3d() {
+    if (!SRC || !window.requestAnimationFrame) return;
+    var s = document.createElement("script");
+    s.src = SRC.replace(/race\.js(\?[^#]*)?$/, "race3d.js$1");
+    s.async = true;
+    s.onload = function () {
+      try {
+        glc = document.createElement("canvas"); glc.className = "rgl"; glc.setAttribute("aria-hidden", "true");
+        stage.insertBefore(glc, cv);
+        var r = window.GollaRace3D && window.GollaRace3D.create(glc);
+        if (!r) { glc.remove(); glc = null; return; }
+        glc.addEventListener("webglcontextlost", function (e) { e.preventDefault(); r3 = null; if (glc) glc.remove(); glc = null; stage.classList.remove("is3d"); fit(); wake(300); });
+        r3 = r; stage.classList.add("is3d");
+        r3build(); fit(); wake(1500);
+      } catch (e) { r3 = null; if (glc) glc.remove(); glc = null; stage.classList.remove("is3d"); }
+    };
+    document.head.appendChild(s);
   }
 
   // ---------------------------------------------------------------- 입력
@@ -481,10 +586,11 @@
   $(".rclear").addEventListener("click", function () { if (busy()) return; ta.value = ""; ta.dispatchEvent(new Event("input")); ta.focus(); });
 
   readTheme();
-  if (window.matchMedia) { var mq = matchMedia("(prefers-color-scheme: dark)"); if (mq.addEventListener) mq.addEventListener("change", function () { readTheme(); wake(100); }); }
+  if (window.matchMedia) { var mq = matchMedia("(prefers-color-scheme: dark)"); if (mq.addEventListener) mq.addEventListener("change", function () { readTheme(); r3build(); wake(100); }); }
   assign(); renderChips(); build();
   fit();
   if (window.ResizeObserver) new ResizeObserver(function () { fit(); }).observe(stage);
   else window.addEventListener("resize", fit);
   wake(2600);
+  if (document.readyState === "complete") setTimeout(load3d, 50); else window.addEventListener("load", function () { setTimeout(load3d, 50); });
 })();
