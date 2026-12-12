@@ -1,0 +1,24 @@
+{
+ "name": "골라줘 - 룰렛·사다리타기·제비뽑기 무료 랜덤 도구",
+ "short_name": "골라줘",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#f2f4f6",
+ "theme_color": "#f2f4f6",
+ "lang": "ko",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  }
+ ]
+}
