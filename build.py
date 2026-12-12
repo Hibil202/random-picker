@@ -119,6 +119,7 @@ def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None, extra_j
 <head>
 {ga4_html()}
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; upgrade-insecure-requests">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{e(title)}</title>
 <meta name="description" content="{e(desc)}">
