@@ -548,7 +548,10 @@
       ctx.fillStyle = c.c; ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h); ctx.restore();
     });
   }
+  var DBG = /[?&]gldebug/.test(location.search);
+  function dbg(m) { if (DBG) hintEl.textContent = "GL: " + m; }
   function load3d() {
+    dbg("loading " + !!SRC);
     if (!SRC || !window.requestAnimationFrame) return;
     var s = document.createElement("script");
     s.src = SRC.replace(/race\.js(\?[^#]*)?$/, "race3d.js$1");
@@ -558,12 +561,13 @@
         glc = document.createElement("canvas"); glc.className = "rgl"; glc.setAttribute("aria-hidden", "true");
         stage.insertBefore(glc, cv);
         var r = window.GollaRace3D && window.GollaRace3D.create(glc);
-        if (!r) { glc.remove(); glc = null; return; }
+        if (!r) { glc.remove(); glc = null; dbg("no webgl"); return; }
         glc.addEventListener("webglcontextlost", function (e) { e.preventDefault(); r3 = null; if (glc) glc.remove(); glc = null; stage.classList.remove("is3d"); fit(); wake(300); });
         r3 = r; stage.classList.add("is3d");
-        r3build(); fit(); wake(1500);
-      } catch (e) { r3 = null; if (glc) glc.remove(); glc = null; stage.classList.remove("is3d"); }
+        r3build(); fit(); wake(1500); dbg("ok");
+      } catch (e) { dbg("err " + (e && e.message)); r3 = null; if (glc) glc.remove(); glc = null; stage.classList.remove("is3d"); }
     };
+    s.onerror = function () { dbg("script load failed " + s.src); };
     document.head.appendChild(s);
   }
 
@@ -592,5 +596,6 @@
   if (window.ResizeObserver) new ResizeObserver(function () { fit(); }).observe(stage);
   else window.addEventListener("resize", fit);
   wake(2600);
+  dbg("state " + document.readyState);
   if (document.readyState === "complete") setTimeout(load3d, 50); else window.addEventListener("load", function () { setTimeout(load3d, 50); });
 })();
