@@ -77,6 +77,23 @@ def others_html(cur):
     return '<h2>%s</h2><ul class="tools">%s</ul>' % (INDEX_LIST_TITLE, items)
 
 
+CP_DISCLOSURE = "이 게시물은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다."
+
+
+def coupang_html():
+    """쿠팡파트너스 다이나믹 배너 + 공정위 문구. config.json의 coupang.banner_id가 없으면 아무것도 안 넣음."""
+    c = CFG.get("coupang") or {}
+    if not c.get("banner_id"):
+        return ""
+    opts = json.dumps({"id": int(c["banner_id"]), "template": "carousel", "trackingCode": c["tracking_code"],
+                       "height": "140", "tsource": ""})
+    # 화면 폭에 맞춰 배너 너비를 정함(최대 680). 쿠팡 스크립트는 이 자리에 배너를 끼워 넣음.
+    return ('<section class="cp" aria-label="쿠팡 상품"><p class="cp-t">%s</p><div class="cp-b">'
+            '<script src="https://ads-partners.coupang.com/g.js"></script>'
+            '<script>(function(o){var p=document.currentScript.parentNode;o.width=String(Math.min(680,p.clientWidth||340));'
+            'new PartnersCoupang.G(o)})(%s)</script></div><p class="cp-d">%s</p></section>') % (e(c.get("title", "")), opts, CP_DISCLOSURE)
+
+
 def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None, extra_js=()):
     url = BASE + path
     ld = "\n".join('<script type="application/ld+json">%s</script>' % json.dumps(x, ensure_ascii=False) for x in (jsonld or []))
@@ -165,6 +182,7 @@ def tool_page(t):
 <h2>자주 묻는 질문</h2>
 <div class="faq">{faq}</div>
 </article>
+{coupang_html()}
 {others_html(t['slug'])}
 {sisters_html()}
 <p class="small">최종 확인일: {e(CFG['updated'])}</p>
@@ -194,6 +212,7 @@ def privacy():
 <h2>3. 광고와 제3자 쿠키</h2><p>사이트는 Google AdSense 등 제3자 광고 서비스를 이용할 수 있습니다.</p>
 <ul><li>Google을 포함한 제3자 광고 사업자는 쿠키를 사용하여 이용자가 이 사이트나 다른 웹사이트를 방문한 기록을 바탕으로 광고를 게재합니다.</li>
 <li>Google은 광고 쿠키를 사용하여 이용자의 이 사이트 및 다른 사이트 방문 기록을 바탕으로 맞춤 광고를 제공할 수 있습니다.</li>
+<li>쿠팡 파트너스 상품 영역은 쿠팡(주)이 제공하며, 쿠팡이 상품 추천과 구매 확인을 위해 쿠키를 사용할 수 있습니다.</li>
 <li>이용자는 <a href="https://adssettings.google.com" rel="nofollow">Google 광고 설정</a>에서 맞춤 광고를 해제할 수 있으며, <a href="https://www.aboutads.info/choices/" rel="nofollow">aboutads.info</a>에서 다른 제3자 사업자의 맞춤 광고 쿠키 사용을 해제할 수 있습니다.</li>
 <li>Google이 데이터를 사용하는 방식은 <a href="https://policies.google.com/technologies/partner-sites" rel="nofollow">Google 파트너 사이트 정책</a>에서 확인할 수 있습니다.</li></ul>
 <h2>4. 쿠키 거부 방법</h2><p>이용자는 브라우저 설정에서 쿠키 저장을 거부하거나 삭제할 수 있습니다. 쿠키를 거부해도 도구는 그대로 이용할 수 있습니다.</p>
