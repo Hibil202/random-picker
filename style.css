@@ -215,3 +215,6 @@ footer.bot .sisl{margin-bottom:6px}
 .rlist li.hit{background:var(--hl);color:var(--brand)}
 .race .ract{margin:8px 0 18px}
 .race .ract[hidden]{display:none}
+.rcount.win{font-size:40px;padding:0 24px;text-align:center;word-break:break-all}
+.rcount.win.on{animation:countwin 2.6s var(--ease) both}
+@keyframes countwin{0%{opacity:0;transform:scale(.6)}12%{opacity:1;transform:scale(1.06)}20%{transform:scale(1)}80%{opacity:1}100%{opacity:0;transform:translateY(-20px)}}

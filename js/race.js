@@ -104,7 +104,7 @@
 
   // ---------------------------------------------------------------- 레이스 상태
   var race = null, phase = "idle", mode = "first", decided = null, finCount = 0, resultAt = 0;
-  var camY = -30, slow = 1, acc = 0, last = 0, running = false, quietUntil = 0;
+  var IDLE = 40, camY = 40, slow = 1, acc = 0, last = 0, running = false, quietUntil = 0;
   var trails = [], confetti = [], sparks = [], toastTimer = 0, lastToast = 0, rankStr = "", rankAt = 0;
   function busy() { return phase === "count" || phase === "run"; }
 
@@ -120,7 +120,7 @@
     if (busy()) return;
     phase = "idle";
     build();
-    camY = -30;
+    camY = IDLE;
     wake(2600);
   }
 
@@ -133,7 +133,7 @@
     build();
     for (var i = 0; i < 160; i++) race.step(); // 공을 출발 상자에 미리 가라앉힘
     mode = (el.querySelector('input[name="rmode"]:checked') || {}).value || "first";
-    phase = "count"; camY = -30;
+    phase = "count"; camY = IDLE;
     el.classList.add("racing"); el.classList.remove("finished");
     goBtn.disabled = true; goBtn.textContent = "달리는 중…";
     resEl.innerHTML = ""; actEl.hidden = true; hintEl.hidden = true; rankEl.innerHTML = ""; rankStr = "";
@@ -162,6 +162,9 @@
         buzz([60, 40, 120]);
         burst();
         showResult();
+        cntEl.textContent = "🏆 " + names[decided];
+        cntEl.className = "rcount win";
+        void cntEl.offsetWidth; cntEl.className = "rcount win on";
       }
     }
     if (f.length !== finCount) {
@@ -251,18 +254,18 @@
   // ---------------------------------------------------------------- 카메라와 슬로 모션
   function camera(dt) {
     var live = race.balls.filter(function (B) { return !B.done; });
-    var target = -30;
+    var target = IDLE;
     if (phase === "run" || phase === "done") {
-      if (!live.length) target = FIN + 70 - viewH;
+      if (!live.length) target = FIN + 110 - viewH;
       else {
         var lead = live.reduce(function (a, b) { return b.body.position.y > a.body.position.y ? b : a; });
         var tail = live.reduce(function (a, b) { return b.body.position.y < a.body.position.y ? b : a; });
         var focus = (mode === "last" && race.finished.length > 0) ? tail : lead;
-        target = focus.body.position.y - viewH * 0.46;
+        target = focus.body.position.y - viewH * 0.42;
       }
     }
-    target = Math.max(-30, Math.min(FIN + 70 - viewH, target));
-    camY += (target - camY) * (1 - Math.exp(-dt / 260));
+    target = Math.max(IDLE, Math.min(FIN + 110 - viewH, target));
+    camY += (target - camY) * (1 - Math.exp(-dt / 200));
     // 승부가 갈리는 순간 느리게
     var want = 1;
     if (phase === "run" && decided === null) {
@@ -294,7 +297,7 @@
         ctx.fillStyle = k % 2 ? theme.card : theme.text; ctx.fillRect(cx, FIN, sq, sq);
       }
       ctx.fillStyle = theme.mute; ctx.font = "700 12px Pretendard Variable,Pretendard,sans-serif"; ctx.textAlign = "center";
-      ctx.fillText("FINISH", WW / 2, FIN + 30);
+      ctx.fillText("FINISH", WW / 2, FIN + 28);
     }
     // 구역 이름
     ctx.font = "700 11px Pretendard Variable,Pretendard,sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = theme.mute;
@@ -379,7 +382,7 @@
     ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = "800 " + fs + "px Pretendard Variable,Pretendard,sans-serif";
     race.balls.forEach(function (B) {
       var x, y;
-      if (B.done) { var per = Math.floor((WW - 30) / (R * 2 + 4)); x = 18 + R + ((B.place - 1) % per) * (R * 2 + 4); y = FIN + 44 + Math.floor((B.place - 1) / per) * (R * 2 + 4); }
+      if (B.done) { var per = Math.floor((WW - 30) / (R * 2 + 4)); x = 18 + R + ((B.place - 1) % per) * (R * 2 + 4); y = FIN + 52 + Math.floor((B.place - 1) / per) * (R * 2 + 4); }
       else { x = B.body.position.x; y = B.body.position.y; }
       if (!vis(y)) return;
       ctx.beginPath(); ctx.arc(x, y, R, 0, 6.2832); ctx.fillStyle = B.col; ctx.fill();
