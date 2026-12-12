@@ -63,10 +63,10 @@
         c.translate(cx, cx); c.rotate(flip ? mid + Math.PI : mid);
         c.fillStyle = "#191f28"; c.font = "700 " + fs + "px 'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif";
         c.textAlign = flip ? "left" : "right"; c.textBaseline = "middle";
-        var label = list[i], maxW = r * 0.68;
+        var label = list[i], maxW = r * 0.6;
         while (label.length > 1 && c.measureText(label).width > maxW) label = label.slice(0, -1);
         if (label !== list[i]) label = label.slice(0, -1) + "…";
-        c.fillText(label, flip ? -(r - 14) : r - 14, 0);
+        c.fillText(label, flip ? -(r - 28) : r - 28, 0);
         c.restore();
       }
       c.beginPath(); c.arc(cx, cx, r, 0, Math.PI * 2); c.lineWidth = 6; c.strokeStyle = "#fff"; c.stroke();
