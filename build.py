@@ -25,6 +25,7 @@ NAME = CFG["site_name"]
 TAG = CFG["site_tagline"]
 SISTERS = [
     ("https://hibil202.github.io/Semteo/", "🧮", "셈터 생활 계산기", "연말정산·실업급여·퇴직금·대출 이자 계산과 인터넷 속도 측정"),
+    ("https://hibil202.github.io/car/", "🚗", "차셈 자동차 계산기", "자동차세·연납 할인·취득세·할부 이자·유류비 계산"),
     ("https://hibil202.github.io/welfare-calculator/", "♿", "복지계산기", "장애인 가구 전기·가스·통신비·자동차세 감면 계산"),
     ("https://hibil202.github.io/creator-toolkit/", "🎬", "HookCraft 크리에이터 툴킷", "유튜브 썸네일 미리보기, 제목 점검, 쇼츠 대본 시간 계산"),
 ]
@@ -135,7 +136,7 @@ def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None, extra_j
 </main>
 <footer class="bot"><div class="in">
 <p><a href="/about/">사이트 소개</a><a href="/privacy/">개인정보처리방침</a><a href="/terms/">이용약관</a><a href="/contact/">문의</a></p>
-<p class="sisl">다른 무료 도구: <a href="https://hibil202.github.io/Semteo/">셈터 생활 계산기</a><a href="https://hibil202.github.io/welfare-calculator/">복지계산기</a><a href="https://hibil202.github.io/creator-toolkit/">HookCraft</a></p>
+<p class="sisl">다른 무료 도구: <a href="https://hibil202.github.io/Semteo/">셈터 생활 계산기</a><a href="https://hibil202.github.io/car/">차셈</a><a href="https://hibil202.github.io/welfare-calculator/">복지계산기</a><a href="https://hibil202.github.io/creator-toolkit/">HookCraft</a></p>
 <p>{e(NAME)} · {e(TAG)}. 결과는 브라우저 안에서 무작위로 정해지며, 도박이나 공식 추첨에는 쓰지 마세요.</p>
 </div></footer>
 {js}
