@@ -48,13 +48,14 @@
         ctx.fill();
         ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 2; ctx.stroke();
         ctx.save();
-        ctx.translate(cx, cx); ctx.rotate(a0 + seg / 2);
+        var mid = a0 + seg / 2, flip = Math.cos(mid) < -0.0001;
+        ctx.translate(cx, cx); ctx.rotate(flip ? mid + Math.PI : mid);
         ctx.fillStyle = "#1b1f24"; ctx.font = "700 " + fs + "px -apple-system,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif";
-        ctx.textAlign = "right"; ctx.textBaseline = "middle";
+        ctx.textAlign = flip ? "left" : "right"; ctx.textBaseline = "middle";
         var label = list[i], maxW = r * 0.68;
         while (label.length > 1 && ctx.measureText(label).width > maxW) label = label.slice(0, -1);
         if (label !== list[i]) label = label.slice(0, -1) + "…";
-        ctx.fillText(label, r - 14, 0);
+        ctx.fillText(label, flip ? -(r - 14) : r - 14, 0);
         ctx.restore();
       }
       ctx.beginPath(); ctx.arc(cx, cx, r, 0, Math.PI * 2); ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.stroke();
