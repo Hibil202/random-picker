@@ -52,7 +52,7 @@
         ctx.fill();
         ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
         ctx.save();
-        var mid = a0 + seg / 2, flip = Math.cos(mid) < -0.0001;
+        var mid = a0 + seg / 2, flip = false; // 회전 중에도 글자 방향이 바뀌지 않게 항상 바깥쪽을 향함
         ctx.translate(cx, cx); ctx.rotate(flip ? mid + Math.PI : mid);
         ctx.fillStyle = "#191f28"; ctx.font = "700 " + fs + "px 'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif";
         ctx.textAlign = flip ? "left" : "right"; ctx.textBaseline = "middle";

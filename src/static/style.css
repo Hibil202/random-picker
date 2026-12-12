@@ -2,6 +2,7 @@
 :root{--bg:#f2f4f6;--card:#fff;--fill:#f2f4f6;--fill2:#e5e8eb;--text:#191f28;--sub:#4e5968;--mute:#8b95a1;--line:#e5e8eb;--brand:#3182f6;--brand-d:#1b64da;--hl:#e8f3ff;--warn:#fff4e5;--glass:rgba(242,244,246,.78);--shadow:0 1px 2px rgba(0,0,0,.03),0 6px 24px rgba(0,0,0,.04);--ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.34,1.56,.64,1);--r:24px}
 @media (prefers-color-scheme:dark){:root{--bg:#101013;--card:#1c1c21;--fill:#2a2a31;--fill2:#36363e;--text:#f2f3f5;--sub:#b0b8c1;--mute:#7e8690;--line:#2a2a31;--brand:#4c94ff;--brand-d:#3182f6;--hl:#1b2a42;--warn:#3a2d16;--glass:rgba(16,16,19,.72);--shadow:none}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{overflow-x:clip}
 html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
 @view-transition{navigation:auto}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 "Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;letter-spacing:-.01em;word-break:keep-all;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
