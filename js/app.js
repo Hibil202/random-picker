@@ -1,7 +1,8 @@
 // 골라줘 화면 동작: 룰렛, 사다리타기, 제비뽑기, 팀 나누기, 숫자 뽑기
 (function () {
   var G = window.Golla;
-  var COLORS = ["#ff6b6b", "#ffa94d", "#ffd43b", "#69db7c", "#38d9a9", "#4dabf7", "#748ffc", "#b197fc", "#f783ac", "#ff8787", "#a9e34b", "#3bc9db"];
+  var COLORS = ["#3182f6", "#f04452", "#15c47e", "#fe9800", "#a234c7", "#18a5a5", "#ff6b9a", "#6b7684", "#2fb4e0", "#e8b10b", "#5b5bd6", "#8a5a44"];
+  var WHEEL = ["#8fbcff", "#ffd36e", "#ff9ea6", "#7fdcb0", "#c6a8ff", "#ffb877", "#7ad3d6", "#ffb3d6", "#b8e48f", "#a9b8ff", "#ffe38a", "#9fdcf5"];
   var $ = function (root, s) { return root.querySelector(s); };
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function store(key, v) { try { if (v === undefined) return localStorage.getItem(key); localStorage.setItem(key, v); } catch (e) { return null; } }
@@ -28,8 +29,11 @@
       items = G.parseItems(ta.value);
       return items.length ? items : ["항목을", "넣어 주세요"];
     }
+    var lastW = 0;
     function fit() {
-      var w = Math.min(cv.parentNode.clientWidth || 300, 440);
+      var w = Math.min(cv.parentNode.clientWidth || 300, 400);
+      if (spinning || w === lastW) return;
+      lastW = w;
       dpr = window.devicePixelRatio || 1;
       W = w;
       cv.style.width = w + "px"; cv.style.height = w + "px";
@@ -37,20 +41,20 @@
       draw();
     }
     function draw() {
-      var list = readItems(), n = list.length, seg = Math.PI * 2 / n, r = W / 2 - 4, cx = W / 2;
+      var list = readItems(), n = list.length, seg = Math.PI * 2 / n, r = W / 2 - 3, cx = W / 2;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, W);
       var fs = Math.max(11, Math.min(20, Math.round(W / 16 - n * 0.25)));
       for (var i = 0; i < n; i++) {
         var a0 = -Math.PI / 2 + rot + i * seg;
         ctx.beginPath(); ctx.moveTo(cx, cx); ctx.arc(cx, cx, r, a0, a0 + seg); ctx.closePath();
-        ctx.fillStyle = COLORS[(n % COLORS.length === 1 && i === n - 1) ? 4 : i % COLORS.length];
+        ctx.fillStyle = WHEEL[(n % WHEEL.length === 1 && i === n - 1) ? 4 : i % WHEEL.length];
         ctx.fill();
-        ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
         ctx.save();
         var mid = a0 + seg / 2, flip = Math.cos(mid) < -0.0001;
         ctx.translate(cx, cx); ctx.rotate(flip ? mid + Math.PI : mid);
-        ctx.fillStyle = "#1b1f24"; ctx.font = "700 " + fs + "px -apple-system,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif";
+        ctx.fillStyle = "#191f28"; ctx.font = "700 " + fs + "px 'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif";
         ctx.textAlign = flip ? "left" : "right"; ctx.textBaseline = "middle";
         var label = list[i], maxW = r * 0.68;
         while (label.length > 1 && ctx.measureText(label).width > maxW) label = label.slice(0, -1);
@@ -58,7 +62,7 @@
         ctx.fillText(label, flip ? -(r - 14) : r - 14, 0);
         ctx.restore();
       }
-      ctx.beginPath(); ctx.arc(cx, cx, r, 0, Math.PI * 2); ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cx, r, 0, Math.PI * 2); ctx.lineWidth = 6; ctx.strokeStyle = "#fff"; ctx.stroke();
     }
     function saveAndHash() {
       store(KEY, ta.value);
@@ -77,25 +81,31 @@
       draw();
       var n = list.length, idx = G.rnd(n);
       var from = rot, to = G.targetRotation(rot, idx, n, 5 + G.rnd(3), G.rnd(1000) / 1000);
-      var dur = 4200 + G.rnd(800), t0 = null;
+      var dur = 4400 + G.rnd(700), ended = false;
       spinning = true; el.classList.add("spinning");
       out.innerHTML = '<p class="wait">두구두구…</p>';
-      function step(ts) {
-        if (t0 === null) t0 = ts;
-        var p = Math.min(1, (ts - t0) / dur), e = 1 - Math.pow(1 - p, 4);
-        rot = from + (to - from) * e;
-        draw();
-        if (p < 1) return requestAnimationFrame(step);
+      // 판은 한 번만 그리고, 회전은 GPU(transform)로 돌려 휴대폰에서도 끊기지 않게
+      cv.style.transition = "none";
+      cv.style.transform = "rotate(0rad)";
+      void cv.offsetWidth;
+      cv.style.transition = "transform " + dur + "ms cubic-bezier(.12,.72,.12,1)";
+      cv.style.transform = "rotate(" + (to - from) + "rad)";
+      function finish() {
+        if (ended) return; ended = true;
         rot = to % (Math.PI * 2);
+        cv.style.transition = "none";
+        draw();
+        cv.style.transform = "translateZ(0)";
         spinning = false; el.classList.remove("spinning");
         var win = list[G.wheelIndex(rot, n)];
         out.innerHTML = '<div class="win"><small>결과</small><b>' + esc(win) + "</b></div>";
         pop(out.firstChild); buzz();
         recent.unshift(win); recent = recent.slice(0, 8);
-        hist.innerHTML = recent.length > 1 ? "최근 결과: " + recent.map(esc).join(" · ") : "";
+        hist.innerHTML = recent.length > 1 ? "최근 결과 · " + recent.map(esc).join(" · ") : "";
         if (rm && rm.checked) pendingRemove = win;
       }
-      requestAnimationFrame(step);
+      cv.addEventListener("transitionend", finish, { once: true });
+      setTimeout(finish, dur + 120);
     }
     el.querySelectorAll("[data-spin]").forEach(function (b) { b.addEventListener("click", spin); });
     var deb;
@@ -179,19 +189,20 @@
       pe.setAttribute("d", d); pe.setAttribute("class", "p");
       pe.style.stroke = COLORS[i % COLORS.length];
       svg.appendChild(pe);
+      var t = Math.min(2.4, 1 + len / 1000);
       if (animate) {
         pe.style.strokeDasharray = len; pe.style.strokeDashoffset = len;
         void pe.getBoundingClientRect();
-        pe.style.transition = "stroke-dashoffset " + Math.min(2.2, 0.9 + len / 900) + "s linear";
+        pe.style.transition = "stroke-dashoffset " + t + "s cubic-bezier(.45,.05,.35,1)";
         pe.style.strokeDashoffset = 0;
       }
-      return pe;
+      return t;
     }
     function reveal(i, animate) {
       var end = G.tracePath(rungs, i).end;
       var already = done[i];
       done[i] = true;
-      if (!already) path(i, animate);
+      var t = already ? 0 : path(i, animate);
       var show = function () {
         var cell = bot.children[end];
         cell.textContent = res[end]; cell.classList.add("open"); cell.style.borderColor = COLORS[i % COLORS.length];
@@ -203,7 +214,7 @@
           pop(li);
         }
       };
-      if (animate && !already) setTimeout(function () { show(); buzz(); }, 1000); else show();
+      if (animate && !already) setTimeout(function () { show(); buzz(); }, t * 1000 - 80); else show();
     }
     function cell(text, cls, i) {
       var b = document.createElement(cls === "tp" ? "button" : "div");
@@ -221,7 +232,7 @@
       res.forEach(function (r) { bot.appendChild(cell(hide.checked ? "?" : r, "bt" + (hide.checked ? "" : " open"))); });
       out.innerHTML = "<ul></ul>";
       setup.hidden = true; board.hidden = false;
-      render();
+      render(); bw = board.clientWidth;
       board.scrollIntoView && board.scrollIntoView({ behavior: "smooth", block: "start" });
     }
     $(el, ".lgo").addEventListener("click", make);
@@ -233,7 +244,8 @@
       for (var i = 0; i < n; i++) lines.push(ppl[i] + " → " + res[G.tracePath(rungs, i).end]);
       copy("사다리타기 결과\n" + lines.join("\n"), $(el, ".lmsg"));
     });
-    window.addEventListener("resize", function () { if (rungs && !board.hidden) render(); });
+    var bw = 0;
+    window.addEventListener("resize", function () { if (rungs && !board.hidden && board.clientWidth !== bw) { bw = board.clientWidth; render(); } });
     build(false);
   }
 
@@ -249,24 +261,26 @@
       if (pool.length < 1) { out.innerHTML = '<p class="warn">이름을 넣어 주세요.</p>'; return; }
       if (cnt > pool.length) cnt = pool.length;
       busy = true; btn.disabled = true;
-      var t0 = Date.now();
-      var timer = setInterval(function () {
-        out.innerHTML = '<div class="roll">' + esc(pool[G.rnd(pool.length)]) + "</div>";
-        if (Date.now() - t0 > 1300) {
-          clearInterval(timer);
-          var win = G.pick(pool, cnt);
-          out.innerHTML = '<div class="win"><small>' + (cnt > 1 ? "뽑힌 " + cnt + "명" : "당첨") + "</small>" +
-            win.map(function (w) { return "<b>" + esc(w) + "</b>"; }).join("") + "</div>";
-          pop(out.firstChild); buzz();
-          last = win.join(", ");
-          if (keep.checked) {
-            var rest = pool.filter(function (p) { return win.indexOf(p) < 0; });
-            ta.value = rest.join("\n"); store(KEY, ta.value);
-            left.textContent = "남은 사람 " + rest.length + "명";
-          } else left.textContent = "";
-          busy = false; btn.disabled = false;
+      var step = 0, delays = [];
+      for (var d = 45, sum = 0; sum < 1500; d *= 1.13) { delays.push(d); sum += d; }
+      (function tick() {
+        if (step < delays.length) {
+          out.innerHTML = '<div class="roll"><span>' + esc(pool[G.rnd(pool.length)]) + "</span></div>";
+          setTimeout(tick, delays[step++]);
+          return;
         }
-      }, 70);
+        var win = G.pick(pool, cnt);
+        out.innerHTML = '<div class="win"><small>' + (cnt > 1 ? "뽑힌 " + cnt + "명" : "당첨") + "</small>" +
+          win.map(function (w) { return "<b>" + esc(w) + "</b>"; }).join("") + "</div>";
+        pop(out.firstChild); buzz();
+        last = win.join(", ");
+        if (keep.checked) {
+          var rest = pool.filter(function (p) { return win.indexOf(p) < 0; });
+          ta.value = rest.join("\n"); store(KEY, ta.value);
+          left.textContent = "남은 사람 " + rest.length + "명";
+        } else left.textContent = "";
+        busy = false; btn.disabled = false;
+      })();
     });
     var cp = $(el, ".dcopy");
     if (cp) cp.addEventListener("click", function () { if (last) copy("제비뽑기 결과: " + last, $(el, ".dmsg")); });
