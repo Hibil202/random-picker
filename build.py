@@ -62,6 +62,18 @@ def head_extra():
     return "\n".join(out)
 
 
+def ga4_html():
+    """구글 애널리틱스 4. config.json 의 google_analytics 값이 있으면 모든 페이지 <head> 맨 앞에 넣음."""
+    ga = CFG.get("google_analytics")
+    if not ga:
+        return ""
+    ga = e(ga)
+    return ('<!-- Google tag (gtag.js) · GA4 %s -->\n'
+            '<script async src="https://www.googletagmanager.com/gtag/js?id=%s"></script>\n'
+            '<script>\nwindow.dataLayer = window.dataLayer || [];\nfunction gtag(){dataLayer.push(arguments);}\n'
+            "gtag('js', new Date());\ngtag('config', '%s');\nwindow.__GA4_STATIC = true;\n</script>" % (ga, ga, ga))
+
+
 def tabs(cur):
     return '<nav class="tabs" aria-label="도구">%s</nav>' % "".join(
         '<a href="%s"%s>%s %s</a>' % (path_of(t), ' class="on" aria-current="page"' if t["slug"] == cur else "", t["icon"], e(t["tab"])) for t in TOOLS)
@@ -105,6 +117,7 @@ def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None, extra_j
     return f"""<!doctype html>
 <html lang="ko">
 <head>
+{ga4_html()}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{e(title)}</title>
@@ -216,9 +229,10 @@ def privacy():
 <li>쿠팡 파트너스 상품 영역은 쿠팡(주)이 제공하며, 쿠팡이 상품 추천과 구매 확인을 위해 쿠키를 사용할 수 있습니다.</li>
 <li>이용자는 <a href="https://adssettings.google.com" rel="nofollow">Google 광고 설정</a>에서 맞춤 광고를 해제할 수 있으며, <a href="https://www.aboutads.info/choices/" rel="nofollow">aboutads.info</a>에서 다른 제3자 사업자의 맞춤 광고 쿠키 사용을 해제할 수 있습니다.</li>
 <li>Google이 데이터를 사용하는 방식은 <a href="https://policies.google.com/technologies/partner-sites" rel="nofollow">Google 파트너 사이트 정책</a>에서 확인할 수 있습니다.</li></ul>
-<h2>4. 쿠키 거부 방법</h2><p>이용자는 브라우저 설정에서 쿠키 저장을 거부하거나 삭제할 수 있습니다. 쿠키를 거부해도 도구는 그대로 이용할 수 있습니다.</p>
-<h2>5. 문의</h2><p>개인정보 관련 문의는 <a href="/contact/">문의 페이지</a>를 이용해 주세요.</p>
-<h2>6. 변경</h2><p>이 방침이 바뀌면 이 페이지에 알립니다. 최종 수정일: {u}</p>"""
+<h2>4. 방문 통계(Google Analytics 4)</h2><p>사이트 개선을 위해 방문자 수 확인에 Google Analytics 4(측정 ID G-KHGJPR4GH3)를 사용합니다. 페이지 조회·유입 경로·대략적인 접속 지역 같은 집계 데이터만 수집하며, 사이트 운영자는 이를 개인을 식별하는 목적으로 사용하지 않습니다. Google의 처리 방식은 <a href="https://policies.google.com/privacy/partners" rel="nofollow">Google 파트너 사이트 개인정보 안내</a>에서 확인할 수 있고, <a href="https://tools.google.com/dlpage/gaoptout" rel="nofollow">Google 애널리틱스 차단 브라우저 부가기능</a>으로 수집을 거부할 수 있습니다.</p>
+<h2>5. 쿠키 거부 방법</h2><p>이용자는 브라우저 설정에서 쿠키 저장을 거부하거나 삭제할 수 있습니다. 쿠키를 거부해도 도구는 그대로 이용할 수 있습니다.</p>
+<h2>6. 문의</h2><p>개인정보 관련 문의는 <a href="/contact/">문의 페이지</a>를 이용해 주세요.</p>
+<h2>7. 변경</h2><p>이 방침이 바뀌면 이 페이지에 알립니다. 최종 수정일: {u}</p>"""
 
 
 def terms():
