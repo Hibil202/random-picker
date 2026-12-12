@@ -178,3 +178,40 @@ footer.bot .sisl{margin-bottom:6px}
 @keyframes flick{from{opacity:.3;transform:translateY(-8px)}to{opacity:1;transform:none}}
 @keyframes breathe{50%{opacity:.45}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}}
+
+/* 구슬 레이스 */
+.race .rstage{position:relative;height:clamp(360px,calc(100svh - 250px),620px);margin:-6px -6px 14px;border-radius:20px;overflow:hidden;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);touch-action:pan-y;scroll-margin-top:112px}
+.race .rcv{position:absolute;inset:0;display:block}
+.rrank{position:absolute;top:10px;left:10px;right:24px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.rrank span{display:inline-flex;align-items:center;gap:5px;max-width:46%;padding:5px 10px 5px 6px;border-radius:999px;background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);font-size:13px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 6px rgba(0,0,0,.08);animation:pop .35s var(--spring)}
+.rrank em{font-style:normal;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--text);color:var(--bg);font-size:11px;line-height:16px;text-align:center}
+.rrank span.last em{background:#f04452;color:#fff}
+.rrank i,.rchip i,.rwin i,.rlist i{flex:none;display:inline-block;width:12px;height:12px;border-radius:50%}
+.rtoast{position:absolute;left:50%;top:48px;transform:translate(-50%,-6px);padding:7px 14px;border-radius:999px;background:var(--text);color:var(--bg);font-size:14px;font-weight:700;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .25s var(--ease),transform .35s var(--spring)}
+.rtoast.on{opacity:1;transform:translate(-50%,0)}
+.rcount{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:96px;font-weight:900;letter-spacing:-.04em;color:var(--text);pointer-events:none;opacity:0;text-shadow:0 4px 24px rgba(0,0,0,.12)}
+.rcount.on{animation:count .7s var(--ease) both}
+.rcount.go{color:var(--brand);font-size:84px}
+@keyframes count{0%{opacity:0;transform:scale(1.6)}25%{opacity:1;transform:scale(1)}75%{opacity:1;transform:scale(.96)}100%{opacity:0;transform:scale(.8)}}
+.rhint{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);margin:0;padding:8px 14px;border-radius:999px;background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);font-size:14px;color:var(--sub);white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.08);animation:breathe 2.4s ease-in-out infinite}
+.rhint[hidden],.racing .rhint,.finished .rhint{display:none}
+.race .rgo{margin-bottom:4px}
+.rchips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.rchip{display:inline-flex;align-items:center;gap:6px;padding:7px 12px 7px 8px;border:0;border-radius:999px;background:var(--fill);color:var(--text);font-size:14px;font-weight:600;cursor:pointer;transition:transform .15s var(--ease)}
+.rchip:active{transform:scale(.93)}
+.rchip.bump i{animation:pop .4s var(--spring)}
+.racing .rchip,.racing .presets button{opacity:.5}
+.rres:empty{display:none}
+.rwin{text-align:center;background:var(--hl);border-radius:20px;padding:16px 12px;margin:14px 0 8px}
+.rwin small{display:block;color:var(--brand);font-size:13px;font-weight:700;opacity:.85}
+.rwin b{display:inline-flex;align-items:center;gap:10px;font-size:32px;line-height:1.25;font-weight:800;letter-spacing:-.03em;color:var(--text);word-break:break-all;margin-top:2px}
+.rwin b i{width:22px;height:22px}
+.rlist{list-style:none;padding:0;margin:0 0 4px;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px}
+.rlist li{display:flex;align-items:center;gap:8px;background:var(--fill);border-radius:12px;padding:8px 10px;font-size:15px;font-weight:600;min-width:0;animation:rise .35s var(--ease) both}
+.rlist li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rlist li em{font-style:normal;font-size:12px;font-weight:800;color:var(--mute);min-width:16px}
+.rlist li small{font-size:12px;color:var(--mute);font-weight:500}
+.rlist li.run{opacity:.55}
+.rlist li.hit{background:var(--hl);color:var(--brand)}
+.race .ract{margin:8px 0 18px}
+.race .ract[hidden]{display:none}

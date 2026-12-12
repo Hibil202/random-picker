@@ -1,0 +1,309 @@
+// 골라줘 구슬 레이스: 코스와 물리 (Matter.js 사용). 브라우저와 node 시험에서 함께 씀
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.GollaRace = api;
+})(typeof self !== "undefined" ? self : this, function () {
+  var W = 360;            // 코스 폭 (월드 단위)
+  var FINISH = 2700;      // 결승선 높이
+  var STEP = 1000 / 120;  // 물리 한 걸음(ms)
+  var VMAX = 11;          // 공 최고 속도
+
+  function create(M, opts) {
+    var Bodies = M.Bodies, Body = M.Body, Composite = M.Composite, Events = M.Events;
+    var rand = opts.rand || Math.random;
+    var n = opts.names.length;
+    var R = n <= 8 ? 10 : n <= 14 ? 9 : n <= 22 ? 8 : 7;
+    var engine = M.Engine.create({ positionIterations: 8, velocityIterations: 6 });
+    engine.gravity.y = 0.78;
+    var world = engine.world;
+    var shapes = [];      // 그리기용 정적 모양
+    var movers = [];      // 움직이는 장애물
+    var sensors = [];     // 부스터·구멍
+    var bumpers = [];
+    var t = 0;            // 경과 시간(ms)
+
+    var STATIC = { isStatic: true, friction: 0.02, restitution: 0.25 };
+    function add(b) { Composite.add(world, b); return b; }
+    function seg(x1, y1, x2, y2, th, kind) {
+      th = th || 10;
+      var dx = x2 - x1, dy = y2 - y1, len = Math.sqrt(dx * dx + dy * dy);
+      var b = add(Bodies.rectangle((x1 + x2) / 2, (y1 + y2) / 2, len + th, th,
+        Object.assign({}, STATIC, { angle: Math.atan2(dy, dx), chamfer: { radius: th / 2 - 0.5 } })));
+      shapes.push({ k: kind || "seg", x1: x1, y1: y1, x2: x2, y2: y2, th: th });
+      return b;
+    }
+    function peg(x, y, r) {
+      add(Bodies.circle(x, y, r, Object.assign({}, STATIC, { restitution: 0.4 })));
+      shapes.push({ k: "peg", x: x, y: y, r: r });
+    }
+    function bumper(x, y, r) {
+      var b = add(Bodies.circle(x, y, r, Object.assign({}, STATIC, { restitution: 0.9, label: "bumper" })));
+      var o = { k: "bumper", x: x, y: y, r: r, hit: 0, body: b };
+      shapes.push(o); bumpers.push(o);
+    }
+    function windmill(x, y, r, w, arms) {
+      var parts = [];
+      for (var i = 0; i < (arms || 2); i++) {
+        parts.push(Bodies.rectangle(x, y, r * 2, 10, { angle: Math.PI * i / (arms || 2), chamfer: { radius: 4.5 } }));
+      }
+      var b = Body.create({ parts: parts, isStatic: true, friction: 0.05, restitution: 0.3 });
+      Body.setAngle(b, rand() * Math.PI);
+      add(b);
+      movers.push({ k: "mill", body: b, w: w, x: x, y: y, r: r, arms: arms || 2 });
+    }
+    function paddle(x0, x1, y, len, period) {
+      var b = add(Bodies.rectangle((x0 + x1) / 2, y, len, 10, Object.assign({}, STATIC, { chamfer: { radius: 4.5 } })));
+      movers.push({ k: "paddle", body: b, x0: x0, x1: x1, y: y, len: len, period: period, ph: rand() * Math.PI * 2 });
+    }
+    function seesaw(x, y, len) {
+      var b = add(Bodies.rectangle(x, y, len, 10, { friction: 0.05, frictionAir: 0.04, density: 0.004, chamfer: { radius: 4.5 } }));
+      Body.setAngle(b, (rand() - 0.5) * 0.5);
+      add(M.Constraint.create({ pointA: { x: x, y: y }, bodyB: b, pointB: { x: 0, y: 0 }, length: 0, stiffness: 1 }));
+      movers.push({ k: "seesaw", body: b, x: x, y: y, len: len });
+      shapes.push({ k: "pivot", x: x, y: y });
+    }
+    function trapdoor(y, period, open) {
+      var L = add(Bodies.rectangle(94, y, 172, 10, Object.assign({}, STATIC, { angle: 0.16, chamfer: { radius: 4.5 } })));
+      var Rb = add(Bodies.rectangle(266, y, 172, 10, Object.assign({}, STATIC, { angle: -0.16, chamfer: { radius: 4.5 } })));
+      movers.push({ k: "trap", L: L, R: Rb, y: y, period: period, open: open, ph: rand() * period });
+    }
+    function booster(x1, y1, x2, y2, power) {
+      var dx = x2 - x1, dy = y2 - y1, len = Math.sqrt(dx * dx + dy * dy);
+      sensors.push({ k: "boost", x1: x1, y1: y1, x2: x2, y2: y2, ux: dx / len, uy: dy / len, len: len, power: power });
+    }
+    function jump(x, y, dir) {
+      sensors.push({ k: "jump", x: x, y: y, dir: dir, r: 16 });
+    }
+    function portal(x, y, r, tx, ty, kind) {
+      sensors.push({ k: "portal", x: x, y: y, r: r, tx: tx, ty: ty, kind: kind });
+    }
+
+    // ---- 벽 ----
+    seg(0, -400, 0, FINISH + 200, 16, "wall");
+    seg(W, -400, W, FINISH + 200, 16, "wall");
+
+    // ---- 출발 상자와 문 ----
+    var gate = add(Bodies.rectangle(W / 2, 168, W, 10, Object.assign({}, STATIC)));
+    shapes.push({ k: "gate", y: 168, body: gate });
+    // 깔때기
+    seg(8, 190, 132, 246); seg(352, 190, 228, 246);
+
+    // ---- 1. 핀볼 숲: 못 + 범퍼 ----
+    var bump1 = [[108, 418], [252, 418], [180, 546]];
+    function nearBump(list, x, y) { return list.some(function (q) { var dx = q[0] - x, dy = q[1] - y; return dx * dx + dy * dy < 30 * 30; }); }
+    for (var row = 0; row < 12; row++) {
+      var y = 290 + row * 32, off = row % 2 ? 20 : 0;
+      for (var x = 40 + off; x <= 320; x += 40) if (!nearBump(bump1, x, y)) peg(x, y, 4.5);
+    }
+    bump1.forEach(function (q) { bumper(q[0], q[1], 15); });
+
+    // ---- 2. 큰 풍차 ----
+    seg(8, 690, 130, 752); seg(352, 690, 230, 752);
+    windmill(180, 842, 80, 0.034, 2);
+    bumper(30, 915, 12); bumper(330, 915, 12);
+
+    // ---- 3. 지그재그 미끄럼틀: 부스터 + 점프대 ----
+    seg(8, 970, 290, 1040); jump(286, 1028, 1);
+    booster(60, 983, 220, 1023, 0.9);
+    seg(352, 1100, 70, 1170); jump(74, 1158, -1);
+    booster(300, 1113, 140, 1153, 0.9);
+    seg(8, 1230, 290, 1300); jump(286, 1288, 1);
+    bumper(150, 1222, 9);
+    seg(352, 1360, 70, 1430); jump(74, 1418, -1);
+    booster(310, 1370, 150, 1410, 1.1);
+
+    // ---- 4. 갈림길: 왼쪽 회전 막대 + 지름길 구멍 / 오른쪽 범퍼 ----
+    seg(8, 1452, 128, 1492); seg(352, 1452, 232, 1492);
+    add(Bodies.fromVertices(180, 1560, [[{ x: 180, y: 1530 }, { x: 214, y: 1578 }, { x: 146, y: 1578 }]], Object.assign({}, STATIC, { restitution: 0.4 })));
+    shapes.push({ k: "wedge", pts: [[180, 1530], [214, 1578], [146, 1578]] });
+    seg(180, 1578, 180, 1820, 8);
+    windmill(92, 1640, 50, 0.07, 2);
+    windmill(92, 1760, 50, -0.07, 3);
+    portal(40, 1700, 11, 180, 1925, "warp");
+    bumper(226, 1625, 14); bumper(312, 1662, 14); bumper(240, 1720, 14); bumper(318, 1775, 12);
+
+    // ---- 5. 쌍둥이 풍차 ----
+    seg(8, 1845, 140, 1905); seg(352, 1845, 220, 1905);
+    windmill(110, 1995, 62, 0.045, 2);
+    windmill(250, 1995, 62, -0.045, 2);
+
+    // ---- 6. 시소 ----
+    seg(8, 2085, 90, 2120); seg(352, 2085, 270, 2120);
+    seesaw(180, 2170, 150);
+    peg(60, 2210, 6); peg(300, 2210, 6);
+
+    // ---- 7. 핀볼 숲 2 + 움직이는 막대 + 되돌이 구멍 ----
+    for (var r2 = 0; r2 < 5; r2++) {
+      var y2 = 2250 + r2 * 36, o2 = r2 % 2 ? 24 : 0;
+      for (var x2 = 40 + o2; x2 <= 320; x2 += 48) if (!nearBump([[84, 2318], [276, 2318]], x2, y2)) peg(x2, y2, 5);
+    }
+    bumper(84, 2318, 13); bumper(276, 2318, 13);
+    paddle(70, 290, 2450, 90, 2600);
+    portal(336, 2392, 8, 180, 1930, "back");
+
+    // ---- 8. 함정 문 → 마지막 깔때기 → 결승 ----
+    trapdoor(2575, 1800, 800);
+    seg(8, 2600, 140, 2650); seg(352, 2600, 220, 2650);
+
+    // ---- 공 ----
+    var order = opts.order || opts.names.map(function (_, i) { return i; });
+    var balls = [];
+    var cols = Math.max(4, Math.floor((W - 40) / (R * 2 + 6)));
+    order.forEach(function (who, k) {
+      var cx = 24 + R + (k % cols) * (R * 2 + 6) + rand() * 4;
+      var cy = 150 - R - Math.floor(k / cols) * (R * 2 + 5) - rand() * 3;
+      var b = Bodies.circle(Math.min(cx, W - 12 - R), cy, R, { restitution: 0.32, friction: 0.01, frictionAir: 0.006, density: 0.002, label: "ball" });
+      b.who = who;
+      add(b);
+      balls.push({ who: who, body: b, done: false, place: 0, best: cy, still: 0, nudges: 0, backUsed: false, warped: 0, trail: [] });
+    });
+
+    var finished = [];
+    var escapes = 0;
+    var started = false;
+    var hits = [];
+
+    Events.on(engine, "collisionStart", function (ev) {
+      ev.pairs.forEach(function (p) {
+        var a = p.bodyA, b = p.bodyB;
+        var bump = a.label === "bumper" ? a : b.label === "bumper" ? b : null;
+        var ball = a.label === "ball" ? a : b.label === "ball" ? b : null;
+        if (bump && ball) {
+          var dx = ball.position.x - bump.position.x, dy = ball.position.y - bump.position.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
+          Body.setVelocity(ball, { x: ball.velocity.x + dx / d * 3.2, y: ball.velocity.y + dy / d * 3.2 });
+          bumpers.forEach(function (o) { if (o.body === bump) o.hit = t; });
+          hits.push({ k: "bump", x: bump.position.x, y: bump.position.y });
+        }
+      });
+    });
+
+    function open() {
+      if (started) return;
+      started = true;
+      Composite.remove(world, gate);
+      shapes = shapes.filter(function (s) { return s.k !== "gate"; });
+    }
+
+    function moveMovers(dt) {
+      var k = dt / (1000 / 60);
+      movers.forEach(function (m) {
+        if (m.k === "mill") {
+          Body.setAngle(m.body, m.body.angle + m.w * k);
+          Body.setAngularVelocity(m.body, m.w * k);
+        } else if (m.k === "paddle") {
+          var s = (Math.sin(t / m.period * Math.PI * 2 + m.ph) + 1) / 2;
+          var nx = m.x0 + (m.x1 - m.x0) * s;
+          var vx = nx - m.body.position.x;
+          Body.setPosition(m.body, { x: nx, y: m.y });
+          Body.setVelocity(m.body, { x: vx / k, y: 0 });
+        } else if (m.k === "seesaw") {
+          var lim = 0.42;
+          if (m.body.angle > lim) { Body.setAngle(m.body, lim); Body.setAngularVelocity(m.body, Math.min(0, m.body.angularVelocity)); }
+          if (m.body.angle < -lim) { Body.setAngle(m.body, -lim); Body.setAngularVelocity(m.body, Math.max(0, m.body.angularVelocity)); }
+        } else if (m.k === "trap") {
+          var c = (t + m.ph) % m.period, o = 0;
+          var ramp = 180, oe = m.period - m.open;
+          if (c > oe - ramp && c < oe) o = (c - (oe - ramp)) / ramp;
+          else if (c >= oe) o = c > m.period - ramp ? (m.period - c) / ramp : 1;
+          var gap = o * 50;
+          var lx = 94 - gap, rx = 266 + gap;
+          Body.setVelocity(m.L, { x: (lx - m.L.position.x) / k, y: 0 });
+          Body.setVelocity(m.R, { x: (rx - m.R.position.x) / k, y: 0 });
+          Body.setPosition(m.L, { x: lx, y: m.y });
+          Body.setPosition(m.R, { x: rx, y: m.y });
+          m.o = o;
+        }
+      });
+    }
+
+    function sense(B) {
+      var p = B.body.position;
+      sensors.forEach(function (s) {
+        if (s.k === "boost") {
+          // 선분과 가까우면 진행 방향으로 밀어 줌
+          var ax = p.x - s.x1, ay = p.y - s.y1, proj = ax * s.ux + ay * s.uy;
+          if (proj < 0 || proj > s.len) return;
+          var px = ax - proj * s.ux, py = ay - proj * s.uy;
+          if (px * px + py * py < (R + 9) * (R + 9) && py < 0) {
+            Body.setVelocity(B.body, { x: B.body.velocity.x + s.ux * s.power * 0.25, y: B.body.velocity.y + s.uy * s.power * 0.25 });
+            s.hit = t;
+          }
+        } else if (s.k === "jump") {
+          var jx = p.x - s.x, jy = p.y - s.y;
+          if (jx * jx + jy * jy > (s.r + R) * (s.r + R) || t - (B.jumped || -9999) < 600) return;
+          B.jumped = t;
+          Body.setVelocity(B.body, { x: s.dir * (3 + rand() * 1.5), y: -4.5 - rand() * 2 });
+          s.hit = t;
+          hits.push({ k: "jump", x: s.x, y: s.y });
+        } else if (s.k === "portal") {
+          var dx = p.x - s.x, dy = p.y - s.y;
+          if (dx * dx + dy * dy > (s.r + R * 0.6) * (s.r + R * 0.6)) return;
+          if (s.kind === "back") { if (B.backUsed) return; B.backUsed = true; if (rand() < 0.45) return; }
+          if (t - B.warped < 800) return;
+          B.warped = t;
+          hits.push({ k: "warp", x: s.x, y: s.y, tx: s.tx, ty: s.ty, who: B.who, kind: s.kind });
+          Body.setPosition(B.body, { x: s.tx + (rand() - 0.5) * 30, y: s.ty });
+          Body.setVelocity(B.body, { x: (rand() - 0.5) * 2, y: 1 });
+          B.best = Math.min(B.best, s.ty);
+          s.hit = t;
+        }
+      });
+    }
+
+    function step() {
+      t += STEP;
+      moveMovers(STEP);
+      M.Engine.update(engine, STEP);
+      for (var i = 0; i < balls.length; i++) {
+        var B = balls[i];
+        if (B.done) continue;
+        var b = B.body, p = b.position;
+        var sp = Body.getSpeed(b);
+        if (sp > VMAX) Body.setSpeed(b, VMAX);
+        sense(B);
+        // 코스 밖으로 나가면 가까운 위쪽으로 되돌림
+        if (p.x < 8 || p.x > W - 8 || p.y < -500 || p.y > FINISH + 150 || isNaN(p.x)) {
+          escapes++;
+          Body.setPosition(b, { x: 120 + rand() * 120, y: Math.max(260, Math.min(p.y, FINISH) - 60) });
+          Body.setVelocity(b, { x: 0, y: 0 });
+        }
+        if (p.y >= FINISH) {
+          B.done = true; B.place = finished.length + 1; B.time = t;
+          finished.push(B.who);
+          Composite.remove(world, b);
+          continue;
+        }
+        // 끼임 감지: 2초 동안 거의 못 내려가면 살짝 튕겨 줌
+        if (started) {
+          if (p.y > B.best + 4) { B.best = p.y; B.still = 0; }
+          else if (p.y > 2530 && p.y < 2580) B.still = 0; // 함정 문 위에서 기다리는 중
+          else B.still += STEP;
+          if (B.still > 2200) {
+            B.still = 0; B.nudges++;
+            Body.setVelocity(b, { x: (rand() - 0.5) * 7, y: -2.5 - rand() * 2 });
+            if (B.nudges % 4 === 0) Body.setPosition(b, { x: p.x + (rand() - 0.5) * 40, y: p.y + 14 });
+          }
+        }
+      }
+    }
+
+    function standings() {
+      var live = balls.filter(function (B) { return !B.done; }).sort(function (a, b) { return b.body.position.y - a.body.position.y; });
+      return finished.concat(live.map(function (B) { return B.who; }));
+    }
+
+    return {
+      W: W, FINISH: FINISH, STEP: STEP, R: R,
+      engine: engine, balls: balls, shapes: shapes, movers: movers, sensors: sensors, bumpers: bumpers,
+      open: open, step: step, standings: standings,
+      finished: finished,
+      escapes: function () { return escapes; },
+      time: function () { return t; },
+      started: function () { return started; },
+      takeHits: function () { var h = hits; hits = []; return h; }
+    };
+  }
+
+  return { create: create, W: W, FINISH: FINISH, STEP: STEP };
+});

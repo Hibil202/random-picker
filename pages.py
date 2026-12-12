@@ -109,9 +109,66 @@ NUMBER = """<div class="card tool" data-tool="number">
 </div>"""
 
 
+RACE = """<div class="card tool race" data-tool="race">
+<div class="rstage">
+<canvas class="rcv" role="img" aria-label="구슬 레이스 코스"></canvas>
+<div class="rrank" aria-hidden="true"></div>
+<div class="rtoast" aria-hidden="true"></div>
+<div class="rcount" aria-hidden="true"></div>
+<p class="rhint">이름을 넣고 <b>레이스 시작</b>을 누르세요</p>
+</div>
+<button type="button" class="btn rgo">레이스 시작</button>
+<div class="rres" aria-live="polite"></div>
+<div class="res-act ract" hidden><button type="button" class="btn-sub ragain">같은 멤버로 다시</button><button type="button" class="btn-sub rcopy">결과 복사</button><span class="share-msg rmsg"></span></div>
+<fieldset><legend>누가 당첨될까요?</legend><div class="opts"><label><input type="radio" name="rmode" value="first" checked> 1등이 당첨</label><label><input type="radio" name="rmode" value="last"> 꼴등이 당첨</label></div></fieldset>
+<p class="lab">빠르게 채우기</p>
+<div class="presets"><button type="button" data-fill="4">4명</button><button type="button" data-fill="6">6명</button><button type="button" data-fill="10">10명</button><button type="button" data-fill="20">20명</button><button type="button" data-fill="30">30명</button><button type="button" data-fill="num">1번~10번</button></div>
+<label class="f"><span class="t">참가자 <small class="small">(한 줄에 하나씩, 최대 30명)</small></span><textarea rows="6">민준
+서연
+도윤
+하은
+지호
+수아</textarea></label>
+<p class="lab">공 색깔 <small class="small">(누르면 바뀌어요)</small></p>
+<div class="rchips"></div>
+<div class="row-btns"><button type="button" class="btn-sub rshuffle">순서 섞기</button><button type="button" class="btn-sub rclear">모두 지우기</button></div>
+</div>"""
+
+
 TOOLS = [
 {
-"slug": "", "tab": "룰렛", "icon": "🎯", "name": "룰렛 돌리기", "short": "항목을 넣고 돌림판을 돌려 하나를 골라요",
+"slug": "", "tab": "구슬 레이스", "icon": "🏁", "name": "구슬 레이스 뽑기", "short": "공을 동시에 굴려 1등·꼴등을 뽑는 레이스 추첨",
+"js": ["matter.min.js", "race-core.js", "race.js"],
+"title": "구슬 레이스 뽑기 · 공 굴리기 추첨 - 무료 마블 레이스",
+"h1": "구슬 레이스 뽑기",
+"desc": "참가자마다 색깔 공을 하나씩 정하고 하나 둘 셋에 동시에 굴려 결승선 순서로 당첨자를 뽑는 무료 구슬 레이스(공 굴리기 추첨). 풍차, 갈림길, 점프대, 범퍼, 함정 문을 지나며 순위가 계속 바뀌어요. 커피 내기, 순서 정하기, 벌칙 뽑기에 휴대폰으로 바로.",
+"lead": "이름마다 공이 하나씩. 출발하면 물리 엔진으로 진짜처럼 굴러가고, 결승선 순서대로 순위가 정해져요.",
+"form": RACE,
+"content": """<h2>구슬 레이스 뽑기, 이렇게 쓰세요</h2>
+<p>참가자 칸에 이름을 한 줄에 하나씩 적으면 이름마다 색깔 공이 하나씩 생겨요. 공 색깔은 아래 칩을 눌러 바꿀 수 있어요. ‘레이스 시작’을 누르면 3, 2, 1 카운트다운 뒤 출발 문이 열리고 모든 공이 동시에 굴러 내려가요. 화면은 선두 공을 따라가고, 위쪽에 지금 1·2·3위가 실시간으로 보여요.</p>
+<ul><li><b>1등이 당첨</b>: 결승선에 가장 먼저 닿은 공이 당첨이에요. 경품 추첨, 발표자 뽑기에 좋아요.</li>
+<li><b>꼴등이 당첨</b>: 마지막까지 남은 공이 당첨이에요. 커피 내기, 벌칙 정하기처럼 끝까지 손에 땀을 쥐게 돼요.</li>
+<li><b>순서 정하기</b>: 레이스가 끝나면 모든 공의 도착 순서와 기록이 나와서 발표 순서나 게임 순서를 한 번에 정할 수 있어요.</li></ul>
+<h2>코스에는 이런 장애물이 있어요</h2>
+<ul><li><b>핀볼 숲</b>: 촘촘한 못과 튕겨 내는 범퍼 사이를 지나며 공들이 흩어져요.</li>
+<li><b>풍차</b>: 돌아가는 날개가 공을 쳐 내거나 실어 넘겨요. 타이밍에 따라 순위가 크게 바뀌어요.</li>
+<li><b>점프대와 가속 레일</b>: 지그재그 미끄럼틀 끝에서 공이 튀어 올라 다음 칸으로 넘어가요.</li>
+<li><b>갈림길과 지름길</b>: 왼쪽 길로 가면 회전 막대와 지름길 구멍을, 오른쪽 길로 가면 범퍼를 만나요.</li>
+<li><b>시소와 움직이는 막대</b>: 공의 무게로 기울어지는 시소, 좌우로 오가는 막대가 길을 바꿔요.</li>
+<li><b>되돌이 구멍과 함정 문</b>: 결승 직전 구멍에 빠지면 중간으로 되돌아가고, 마지막 함정 문은 열릴 때까지 기다려야 해요.</li></ul>
+<h2>정말 공정한가요?</h2>
+<p>출발 상자 안 공의 자리는 브라우저의 암호용 난수로 섞어서 정하고, 그 뒤 움직임은 실제 물리 법칙(중력, 충돌, 반발)을 계산하는 물리 엔진이 정해요. 풍차의 처음 각도, 시소 기울기, 함정 문이 열리는 때도 매번 무작위라서 같은 멤버로 다시 해도 결과가 달라요. 누구의 이름이나 색깔도 결과에 영향을 주지 않아요.</p>
+<p>결과를 바로 정하고 싶다면 <a href="/roulette/">룰렛 돌리기</a>나 <a href="/draw/">제비뽑기</a>가 더 빨라요.</p>""",
+"faq": [
+("몇 명까지 함께 달릴 수 있나요?", "2명부터 30명까지 달릴 수 있어요. 인원이 많아지면 공이 조금 작아지고, 이름표는 선두 세 명과 꼴찌에게만 보여요."),
+("한 판은 얼마나 걸리나요?", "보통 1등은 20~30초, 마지막 공까지는 30~45초쯤 걸려요. 결승이 박빙이면 화면이 잠깐 느리게 흘러가요."),
+("공이 끼어서 멈추면 어떻게 되나요?", "한 자리에 오래 머문 공은 살짝 튕겨 다시 굴러가게 해 두어서 레이스가 멈추지 않아요."),
+("같은 이름을 두 번 적으면요?", "‘민준’, ‘민준2’처럼 뒤에 번호를 붙여 서로 다른 공으로 달려요."),
+("입력한 이름이 저장되나요?", "서버로는 보내지 않아요. 다음에 다시 쓰기 편하도록 이 기기의 브라우저에만 저장되고, ‘모두 지우기’로 언제든 지울 수 있어요."),
+],
+},
+{
+"slug": "roulette", "tab": "룰렛", "icon": "🎯", "name": "룰렛 돌리기", "short": "항목을 넣고 돌림판을 돌려 하나를 골라요",
 "title": "룰렛 돌리기 · 돌림판 - 무료 온라인 룰렛",
 "h1": "룰렛 돌리기 · 돌림판",
 "desc": "항목만 적으면 바로 돌아가는 무료 온라인 룰렛(돌림판). 점심 메뉴, 커피 내기, 벌칙, 당첨자 추첨까지 휴대폰에서 가입 없이 공정하게 정하세요. 만든 룰렛은 링크로 공유할 수 있어요.",
@@ -246,7 +303,7 @@ TOOLS = [
 
 INDEX_LIST_TITLE = "다른 랜덤 도구"
 
-ABOUT = """<p>골라줘는 고르기 어려운 순간을 공정하고 재미있게 정해 주는 무료 랜덤 도구 모음입니다. 룰렛(돌림판), 사다리타기, 제비뽑기, 팀 나누기, 랜덤 숫자·로또 번호, 점심 메뉴 룰렛을 휴대폰에서 바로 쓸 수 있어요.</p>
+ABOUT = """<p>골라줘는 고르기 어려운 순간을 공정하고 재미있게 정해 주는 무료 랜덤 도구 모음입니다. 구슬 레이스 뽑기, 룰렛(돌림판), 사다리타기, 제비뽑기, 팀 나누기, 랜덤 숫자·로또 번호, 점심 메뉴 룰렛을 휴대폰에서 바로 쓸 수 있어요.</p>
 <h2>원칙</h2><ul><li>모든 결과는 이용자의 브라우저 안에서 암호용 난수로 정해집니다. 운영자도 결과를 미리 알거나 바꿀 수 없어요.</li>
 <li>입력한 이름과 항목은 서버로 보내지 않고 이 기기의 브라우저에만 저장합니다.</li>
 <li>가입, 설치, 결제 없이 무료로 씁니다.</li></ul>

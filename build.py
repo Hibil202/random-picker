@@ -77,10 +77,12 @@ def others_html(cur):
     return '<h2>%s</h2><ul class="tools">%s</ul>' % (INDEX_LIST_TITLE, items)
 
 
-def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None):
+def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None, extra_js=()):
     url = BASE + path
     ld = "\n".join('<script type="application/ld+json">%s</script>' % json.dumps(x, ensure_ascii=False) for x in (jsonld or []))
     js = ('<script src="/js/core.js?v=%s" defer></script><script src="/js/app.js?v=%s" defer></script>' % (VER, VER)) if scripts else ""
+    if scripts:
+        js += "".join('<script src="/js/%s?v=%s" defer></script>' % (f, VER) for f in extra_js)
     nav = tabs(cur) if cur is not None else tabs("__none__")
     return f"""<!doctype html>
 <html lang="ko">
@@ -181,7 +183,7 @@ def tool_page(t):
     if home:
         jsonld.append({"@context": "https://schema.org", "@type": "WebSite", "name": NAME, "url": BASE + "/", "inLanguage": "ko", "description": t["desc"]})
     title = "%s | %s" % (t["title"], NAME)
-    write(path, layout(path, title, t["desc"], body, jsonld, cur=t["slug"]))
+    write(path, layout(path, title, t["desc"], body, jsonld, cur=t["slug"], extra_js=t.get("js", ())))
 
 
 def privacy():
@@ -201,7 +203,7 @@ def privacy():
 
 def terms():
     return f"""<h2>1. 목적</h2><p>이 약관은 골라줘(이하 ‘사이트’)가 제공하는 랜덤 도구 서비스의 이용 조건을 정합니다.</p>
-<h2>2. 서비스 내용</h2><p>사이트는 룰렛, 사다리타기, 제비뽑기, 팀 나누기, 랜덤 숫자 뽑기 등 무작위 선택 도구를 무료로 제공합니다. 서비스 내용은 사전 공지 없이 바뀌거나 중단될 수 있습니다.</p>
+<h2>2. 서비스 내용</h2><p>사이트는 구슬 레이스 뽑기, 룰렛, 사다리타기, 제비뽑기, 팀 나누기, 랜덤 숫자 뽑기 등 무작위 선택 도구를 무료로 제공합니다. 서비스 내용은 사전 공지 없이 바뀌거나 중단될 수 있습니다.</p>
 <h2>3. 이용 제한</h2><p>사이트의 도구를 도박, 사행 행위, 법적 효력이 필요한 공식 추첨에 사용해서는 안 됩니다.</p>
 <h2>4. 책임의 한계</h2><p>결과는 이용자의 브라우저에서 무작위로 정해지며, 사이트는 결과를 이용해 생긴 분쟁이나 손해에 책임지지 않습니다.</p>
 <h2>5. 저작권</h2><p>사이트의 글과 디자인의 저작권은 사이트 운영자에게 있습니다. 출처를 밝히면 개인적·비상업적 목적으로 인용할 수 있습니다.</p>
@@ -217,7 +219,7 @@ def contact():
 
 def static_pages():
     for slug, h1, desc, content in [
-        ("about", "골라줘 소개", "골라줘는 룰렛, 사다리타기, 제비뽑기, 팀 나누기를 무료로 쓰는 랜덤 도구 모음입니다.", ABOUT),
+        ("about", "골라줘 소개", "골라줘는 구슬 레이스 뽑기, 룰렛, 사다리타기, 제비뽑기, 팀 나누기를 무료로 쓰는 랜덤 도구 모음입니다.", ABOUT),
         ("privacy", "개인정보처리방침", "골라줘 개인정보처리방침", privacy()),
         ("terms", "이용약관", "골라줘 이용약관", terms()),
         ("contact", "문의", "골라줘 문의하기", contact()),
@@ -239,7 +241,7 @@ def extras():
           '<circle cx="32" cy="34" r="20" fill="#fff"/><path d="M32 34 L32 14 A20 20 0 0 1 49 24 Z" fill="#e64980"/>'
           '<path d="M32 34 L49 24 A20 20 0 0 1 49 44 Z" fill="#ffd43b"/><path d="M26 4 h12 l-6 10z" fill="#1b1f24"/></svg>\n')
     write("404.html", layout("/404.html", "페이지를 찾을 수 없어요 | " + NAME, "요청한 페이지가 없습니다.",
-                             '<h1>페이지를 찾을 수 없어요</h1><p><a href="/">룰렛 돌리러 가기</a></p>', scripts=False))
+                             '<h1>페이지를 찾을 수 없어요</h1><p><a href="/">구슬 레이스 하러 가기</a> · <a href="/roulette/">룰렛 돌리기</a></p>', scripts=False))
     write(".nojekyll", "")
     og_image()
 
