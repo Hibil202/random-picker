@@ -136,6 +136,9 @@ def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None, extra_j
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="apple-mobile-web-app-title" content="{e(NAME)}">
 <link rel="stylesheet" href="/style.css?v={VER}">
 {head_extra()}
 {ld}
@@ -149,7 +152,7 @@ def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None, extra_j
 </main>
 <footer class="bot"><div class="in">
 <p><a href="/about/">사이트 소개</a><a href="/privacy/">개인정보처리방침</a><a href="/terms/">이용약관</a><a href="/contact/">문의</a></p>
-<p class="sisl">다른 무료 도구: <a href="https://hibil202.github.io/Semteo/">셈터 생활 계산기</a><a href="https://hibil202.github.io/car/">차셈</a><a href="https://hibil202.github.io/welfare-calculator/">복지계산기</a><a href="https://hibil202.github.io/creator-toolkit/">HookCraft</a></p>
+<p class="sisl">다른 무료 도구: <a href="https://hibil202.github.io/">쓸모 전체 도구</a><a href="https://hibil202.github.io/Semteo/">셈터 생활 계산기</a><a href="https://hibil202.github.io/car/">차셈</a><a href="https://hibil202.github.io/welfare-calculator/">복지계산기</a><a href="https://hibil202.github.io/creator-toolkit/">HookCraft</a></p>
 <p>{e(NAME)} · {e(TAG)}. 결과는 브라우저 안에서 무작위로 정해지며, 도박이나 공식 추첨에는 쓰지 마세요.</p>
 </div></footer>
 {js}
@@ -274,10 +277,32 @@ def extras():
     write("favicon.svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#7048e8"/>'
           '<circle cx="32" cy="34" r="20" fill="#fff"/><path d="M32 34 L32 14 A20 20 0 0 1 49 24 Z" fill="#e64980"/>'
           '<path d="M32 34 L49 24 A20 20 0 0 1 49 44 Z" fill="#ffd43b"/><path d="M26 4 h12 l-6 10z" fill="#1b1f24"/></svg>\n')
+    app_icons()
     write("404.html", layout("/404.html", "페이지를 찾을 수 없어요 | " + NAME, "요청한 페이지가 없습니다.",
                              '<h1>페이지를 찾을 수 없어요</h1><p><a href="/">구슬 레이스 하러 가기</a> · <a href="/roulette/">룰렛 돌리기</a></p>', scripts=False))
     write(".nojekyll", "")
     og_image()
+
+
+FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#7048e8"/>'
+           '<circle cx="32" cy="34" r="20" fill="#fff"/><path d="M32 34 L32 14 A20 20 0 0 1 49 24 Z" fill="#e64980"/>'
+           '<path d="M32 34 L49 24 A20 20 0 0 1 49 44 Z" fill="#ffd43b"/><path d="M26 4 h12 l-6 10z" fill="#1b1f24"/></svg>')
+
+
+def app_icons():
+    """홈 화면 추가용 아이콘(PNG)과 웹앱 매니페스트."""
+    full = FAVICON.replace('rx="14"', 'rx="0"')
+    try:
+        import cairosvg
+        for n, sz in (("apple-touch-icon.png", 180), ("icon-192.png", 192), ("icon-512.png", 512)):
+            cairosvg.svg2png(bytestring=full.encode(), write_to=os.path.join(DIST, n), output_width=sz, output_height=sz)
+    except Exception as ex:  # 아이콘 생성 도구가 없으면 건너뜀
+        print("아이콘 PNG 생략:", ex)
+    man = {"name": "%s - %s" % (NAME, TAG), "short_name": NAME, "start_url": "./", "scope": "./", "display": "standalone",
+           "background_color": "#f2f4f6", "theme_color": "#f2f4f6", "lang": "ko",
+           "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+                     {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}]}
+    write("site.webmanifest", json.dumps(man, ensure_ascii=False, indent=1) + "\n")
 
 
 def og_image():
