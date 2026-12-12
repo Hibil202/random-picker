@@ -162,9 +162,9 @@
         buzz([60, 40, 120]);
         burst();
         showResult();
-        cntEl.textContent = "🏆 " + names[decided];
-        cntEl.className = "rcount win";
-        void cntEl.offsetWidth; cntEl.className = "rcount win on";
+        cntEl.textContent = (mode === "first" ? "🏆 " : "💥 ") + names[decided];
+        cntEl.className = "rcount champ";
+        void cntEl.offsetWidth; cntEl.className = "rcount champ on";
       }
     }
     if (f.length !== finCount) {
