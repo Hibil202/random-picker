@@ -187,6 +187,7 @@
     goBtn.disabled = false; goBtn.textContent = "다시 레이스";
     actEl.hidden = false; msgEl.textContent = "";
     wake(3500);
+    try { if (window.PwaHint) window.PwaHint.used(); } catch (e) {}
   }
   function showResult() {
     var n = names.length, f = race.finished;

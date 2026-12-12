@@ -6,6 +6,7 @@
   var $ = function (root, s) { return root.querySelector(s); };
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function store(key, v) { try { if (v === undefined) return localStorage.getItem(key); localStorage.setItem(key, v); } catch (e) { return null; } }
+  function used() { try { if (window.PwaHint) window.PwaHint.used(); } catch (e) {} }
   function buzz() { if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {} }
   function copy(text, msgEl) {
     var done = function () { if (msgEl) msgEl.textContent = "복사했어요. 카톡에 붙여 넣으세요."; };
@@ -116,6 +117,7 @@
         recent.unshift(win); recent = recent.slice(0, 8);
         hist.innerHTML = recent.length > 1 ? "최근 결과 · " + recent.map(esc).join(" · ") : "";
         if (rm && rm.checked) pendingRemove = win;
+        used();
       }
       cv.addEventListener("transitionend", finish, { once: true });
       setTimeout(finish, dur + 120);
@@ -238,6 +240,7 @@
       n = +sel.value;
       ppl = [].map.call(names.querySelectorAll("input"), function (x, i) { return x.value.trim() || String.fromCharCode(65 + i); });
       res = [].map.call(results.querySelectorAll("input"), function (x, i) { return x.value.trim() || String(i + 1); });
+      used();
       rungs = G.makeLadder(n); done = {};
       top.innerHTML = ""; bot.innerHTML = "";
       top.style.setProperty("--n", n); bot.style.setProperty("--n", n);
@@ -272,6 +275,7 @@
       if (busy) return;
       var pool = G.parseItems(ta.value), cnt = Math.max(1, parseInt(k.value, 10) || 1);
       if (pool.length < 1) { out.innerHTML = '<p class="warn">이름을 넣어 주세요.</p>'; return; }
+      used();
       if (cnt > pool.length) cnt = pool.length;
       busy = true; btn.disabled = true;
       var step = 0, delays = [];
@@ -308,6 +312,7 @@
     function go() {
       var names = G.parseItems(ta.value), k = Math.max(1, parseInt(num.value, 10) || 2);
       if (names.length < 2) { out.innerHTML = '<p class="warn">이름을 2명 이상 넣어 주세요.</p>'; return; }
+      used();
       var teams = G.splitTeams(names, k, mode()), lines = [];
       out.innerHTML = '<div class="teams">' + teams.map(function (t, i) {
         lines.push((i + 1) + "팀: " + t.join(", "));
@@ -336,6 +341,7 @@
       var min = parseInt($(el, ".nmin").value, 10), max = parseInt($(el, ".nmax").value, 10), cnt = parseInt($(el, ".ncnt").value, 10);
       if (isNaN(min) || isNaN(max) || isNaN(cnt) || cnt < 1) { out.innerHTML = '<p class="warn">숫자를 확인해 주세요.</p>'; return; }
       if (min > max) { var t = min; min = max; max = t; }
+      used();
       cnt = Math.min(cnt, 1000);
       var uniq = $(el, ".nuniq").checked, r = G.pickNumbers(min, max, cnt, uniq);
       if ($(el, ".nsort").checked) r.sort(function (a, b) { return a - b; });
