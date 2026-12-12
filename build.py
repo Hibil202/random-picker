@@ -157,6 +157,7 @@ def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None, extra_j
 </div></footer>
 {js}
 <script src="/js/site.js?v={VER}" defer></script>
+<script src="https://hibil202.github.io/pwa-hint.js" data-name="골라줘" defer></script>
 </body>
 </html>
 """
