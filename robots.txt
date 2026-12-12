@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://hibil202.github.io/random-picker/sitemap.xml

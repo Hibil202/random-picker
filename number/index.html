@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>랜덤 숫자 뽑기 · 로또 번호 생성기 무료 | 골라줘</title>
+<meta name="description" content="최소·최대 범위를 정해 랜덤 숫자를 뽑거나, 1부터 45까지 로또 번호 6개를 자동으로 만들어 주는 무료 번호 생성기. 중복 없이 여러 개 뽑기, 정렬, 결과 복사 지원.">
+<link rel="canonical" href="https://hibil202.github.io/random-picker/number/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="골라줘">
+<meta property="og:title" content="랜덤 숫자 뽑기 · 로또 번호 생성기 무료 | 골라줘">
+<meta property="og:description" content="최소·최대 범위를 정해 랜덤 숫자를 뽑거나, 1부터 45까지 로또 번호 6개를 자동으로 만들어 주는 무료 번호 생성기. 중복 없이 여러 개 뽑기, 정렬, 결과 복사 지원.">
+<meta property="og:url" content="https://hibil202.github.io/random-picker/number/">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:image" content="https://hibil202.github.io/random-picker/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#7048e8">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css?v=72f6a53d">
+<meta name="google-adsense-account" content="ca-pub-6357760379773666">
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6357760379773666" crossorigin="anonymous"></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "랜덤 숫자 뽑기 · 로또 번호 생성기", "url": "https://hibil202.github.io/random-picker/number/", "applicationCategory": "UtilitiesApplication", "operatingSystem": "All", "inLanguage": "ko", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "KRW"}, "description": "최소·최대 범위를 정해 랜덤 숫자를 뽑거나, 1부터 45까지 로또 번호 6개를 자동으로 만들어 주는 무료 번호 생성기. 중복 없이 여러 개 뽑기, 정렬, 결과 복사 지원."}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "뽑힌 숫자는 정말 무작위인가요?", "acceptedAnswer": {"@type": "Answer", "text": "브라우저의 암호용 난수로 뽑아서 범위 안 모든 숫자가 같은 확률로 나와요."}}, {"@type": "Question", "name": "최대 몇 개까지 뽑을 수 있나요?", "acceptedAnswer": {"@type": "Answer", "text": "한 번에 1,000개까지 뽑을 수 있어요. 중복 없이 뽑을 때는 범위 안 숫자 개수까지만 나와요."}}, {"@type": "Question", "name": "로또 번호 생성기로 당첨 확률이 오르나요?", "acceptedAnswer": {"@type": "Answer", "text": "아니요. 로또는 모든 조합의 확률이 같아서 어떤 방법으로 고르든 1등 확률은 약 814만분의 1로 같아요."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "골라줘", "item": "https://hibil202.github.io/random-picker/"}, {"@type": "ListItem", "position": 2, "name": "랜덤 숫자 뽑기 · 로또 번호", "item": "https://hibil202.github.io/random-picker/number/"}]}</script>
+</head>
+<body>
+<header class="top"><div class="in"><a class="logo" href="../">골라줘<span>!</span></a>
+<nav class="top"><a href="../about/">소개</a></nav></div></header>
+<main>
+<nav class="tabs" aria-label="도구"><a href="../">🎯 룰렛</a><a href="../ladder/">🪜 사다리타기</a><a href="../draw/">🎟️ 제비뽑기</a><a href="../team/">👥 팀 나누기</a><a href="../number/" class="on" aria-current="page">🔢 숫자·로또</a><a href="../lunch/">🍱 점심 메뉴</a></nav>
+<h1>랜덤 숫자 뽑기 · 로또 번호 생성기</h1><p class="lead">범위와 개수를 정하고 누르세요. 로또 번호는 아래 버튼 하나면 돼요.</p>
+<div class="card tool" data-tool="number">
+<div class="row"><label class="f"><span class="t">최소</span><input class="nmin" type="number" inputmode="numeric" value="1"></label>
+<label class="f"><span class="t">최대</span><input class="nmax" type="number" inputmode="numeric" value="100"></label></div>
+<label class="f"><span class="t">뽑을 개수</span><input class="ncnt" type="number" inputmode="numeric" min="1" max="1000" value="1"></label>
+<label class="chk"><input type="checkbox" class="nuniq" checked> 같은 숫자 안 나오게</label>
+<label class="chk"><input type="checkbox" class="nsort"> 작은 수부터 정렬</label>
+<button type="button" class="btn ngo">🔢 숫자 뽑기</button>
+<h2>로또 번호 생성기</h2>
+<div class="row"><label class="f"><span class="t">게임 수</span><select class="nsets"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select></label>
+<div class="f" style="display:flex;align-items:flex-end"><button type="button" class="btn nlotto">🍀 로또 번호 뽑기</button></div></div>
+<div class="nout" aria-live="polite"></div>
+<div class="res-act"><button type="button" class="btn-sub ncopy">결과 복사</button><span class="share-msg nmsg"></span></div>
+</div>
+<div class="share"><button type="button" class="btn-sub" data-share>📤 공유하기</button><span class="share-msg" aria-live="polite"></span></div>
+<div class="ad"></div>
+<article class="content">
+<h2>랜덤 숫자 뽑기 쓰는 법</h2>
+<p>최소와 최대 숫자, 뽑을 개수를 정하고 버튼을 누르세요. ‘같은 숫자 안 나오게’를 켜 두면 번호표 추첨처럼 한 번 나온 숫자는 다시 나오지 않아요. 끄면 주사위를 여러 번 던지듯 같은 숫자가 다시 나올 수 있어요.</p>
+<ul><li><b>번호표 추첨</b>: 1부터 참가자 수까지, 당첨 인원만큼 뽑기</li>
+<li><b>출석 번호로 발표자 정하기</b>: 1부터 반 인원까지 1개</li>
+<li><b>주사위 대신</b>: 1부터 6까지, 중복 허용</li></ul>
+<h2>로또 번호 생성기</h2>
+<p>1부터 45까지 숫자 중 겹치지 않게 6개를 뽑아 작은 순서로 보여 줘요. 공은 실제 로또 공처럼 번호대별 색으로 표시돼요. 한 번에 최대 5게임까지 만들 수 있어요.</p>
+<p>로또는 매 회차 모든 번호 조합의 당첨 확률이 똑같아요(1등 약 814만분의 1). 어떤 생성기도 당첨 확률을 높여 주지는 못하니, 재미로 번호를 고를 때만 쓰고 무리한 구매는 피하세요.</p>
+<h2>자주 묻는 질문</h2>
+<div class="faq"><details><summary>뽑힌 숫자는 정말 무작위인가요?</summary><p>브라우저의 암호용 난수로 뽑아서 범위 안 모든 숫자가 같은 확률로 나와요.</p></details><details><summary>최대 몇 개까지 뽑을 수 있나요?</summary><p>한 번에 1,000개까지 뽑을 수 있어요. 중복 없이 뽑을 때는 범위 안 숫자 개수까지만 나와요.</p></details><details><summary>로또 번호 생성기로 당첨 확률이 오르나요?</summary><p>아니요. 로또는 모든 조합의 확률이 같아서 어떤 방법으로 고르든 1등 확률은 약 814만분의 1로 같아요.</p></details></div>
+</article>
+<h2>다른 랜덤 도구</h2><ul class="tools"><li><a href="../"><i class="ic" aria-hidden="true">🎯</i><b>룰렛 돌리기</b><small>항목을 넣고 돌림판을 돌려 하나를 골라요</small></a></li><li><a href="../ladder/"><i class="ic" aria-hidden="true">🪜</i><b>사다리타기</b><small>이름과 결과를 넣고 사다리 게임</small></a></li><li><a href="../draw/"><i class="ic" aria-hidden="true">🎟️</i><b>제비뽑기</b><small>명단에서 당첨자를 무작위로 뽑아요</small></a></li><li><a href="../team/"><i class="ic" aria-hidden="true">👥</i><b>팀 나누기</b><small>명단을 무작위로 팀·조 편성</small></a></li><li><a href="../lunch/"><i class="ic" aria-hidden="true">🍱</i><b>점심 메뉴 룰렛</b><small>오늘 뭐 먹지? 메뉴 추천 룰렛</small></a></li></ul>
+<section class="sis"><h2>함께 쓰면 좋은 무료 도구</h2><ul class="tools"><li><a href="https://hibil202.github.io/Semteo/"><i class="ic" aria-hidden="true">🧮</i><b>셈터 생활 계산기</b><small>연말정산·실업급여·퇴직금·대출 이자 계산과 인터넷 속도 측정</small></a></li><li><a href="https://hibil202.github.io/welfare-calculator/"><i class="ic" aria-hidden="true">♿</i><b>복지계산기</b><small>장애인 가구 전기·가스·통신비·자동차세 감면 계산</small></a></li><li><a href="https://hibil202.github.io/creator-toolkit/"><i class="ic" aria-hidden="true">🎬</i><b>HookCraft 크리에이터 툴킷</b><small>유튜브 썸네일 미리보기, 제목 점검, 쇼츠 대본 시간 계산</small></a></li></ul></section>
+<p class="small">최종 확인일: 2026-12-12</p>
+
+</main>
+<footer class="bot"><div class="in">
+<p><a href="../about/">사이트 소개</a><a href="../privacy/">개인정보처리방침</a><a href="../terms/">이용약관</a><a href="../contact/">문의</a></p>
+<p class="sisl">다른 무료 도구: <a href="https://hibil202.github.io/Semteo/">셈터 생활 계산기</a><a href="https://hibil202.github.io/welfare-calculator/">복지계산기</a><a href="https://hibil202.github.io/creator-toolkit/">HookCraft</a></p>
+<p>골라줘 · 룰렛·사다리타기·제비뽑기 무료 랜덤 도구. 결과는 브라우저 안에서 무작위로 정해지며, 도박이나 공식 추첨에는 쓰지 마세요.</p>
+</div></footer>
+<script src="../js/core.js?v=72f6a53d" defer></script><script src="../js/app.js?v=72f6a53d" defer></script>
+<script src="../js/site.js?v=72f6a53d" defer></script>
+</body>
+</html>
