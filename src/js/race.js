@@ -90,7 +90,7 @@
     var s = getComputedStyle(el);
     var g = function (k, d) { return (s.getPropertyValue(k) || "").trim() || d; };
     theme = { card: g("--card", "#fff"), fill: g("--fill", "#f2f4f6"), fill2: g("--fill2", "#e5e8eb"), text: g("--text", "#191f28"), mute: g("--mute", "#8b95a1"), brand: g("--brand", "#3182f6") };
-    theme.dark = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches;
+    theme.dark = false;  // 사이트는 화이트 모드 고정 — OS 다크 설정과 무관하게 밝은 트랙으로
     theme.course = theme.dark ? "#4a4a55" : "#c9cfd6";
     theme.peg = theme.dark ? "#5c5c68" : "#b0b8c1";
   }
