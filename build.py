@@ -132,8 +132,7 @@ def layout(path, title, desc, body, jsonld=None, scripts=True, cur=None, extra_j
 <meta property="og:locale" content="ko_KR">
 <meta property="og:image" content="{BASE}/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#f2f4f6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#101013" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f4f6">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
