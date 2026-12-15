@@ -321,14 +321,19 @@
     function sweeper(s, u, len, w) { obs.push({ k: "sweeper", s: s, u: u, len: len, w: w, ph: rand() * 6.283, sMin: s, sMax: s }); }
     function block(s, u, w, amp, spd) { obs.push({ k: "block", s: s, u: u, w: w, amp: amp, spd: spd, ph: rand() * 6.283, sMin: s, sMax: s }); }
     function wall(s1, u1, s2, u2, ht, th, mi) {
-      obs.push({ k: "wall", s1: s1, u1: u1, s2: s2, u2: u2, x1: s1 * L, x2: s2 * L, ht: ht || 1.25, th: th || 0.42, mi: !!mi,
+      // 레일에 닿는 끝은 충돌용으로 1.4 유닛 띄워 막다른 주머니를 없앤다 (그림은 레일까지)
+      var g1 = Math.abs(u1) > HW - 0.2 ? Math.sign(u1) * RR : u1;
+      var g2 = Math.abs(u2) > HW - 0.2 ? Math.sign(u2) * RR : u2;
+      obs.push({ k: "wall", s1: s1, u1: g1, s2: s2, u2: g2, x1: s1 * L, x2: s2 * L, ht: ht || 1.25, th: th || 0.42, mi: !!mi,
+        vx1: s1 * L, vu1: u1, vx2: s2 * L, vu2: u2,
         sMin: Math.min(s1, s2), sMax: Math.max(s1, s2) });
     }
     function gate(s, half, amp, w) { obs.push({ k: "gate", s: s, half: half, amp: amp, w: w, ph: rand() * 6.283, sMin: s, sMax: s }); }
     function wave(s) { obs.push({ k: "wave", s: s, u: 0, ph: rand() * 6.283, sMin: s, sMax: s }); }
     function ramp(s, w) { obs.push({ k: "ramp", s: s, u: 0, w: w, sMin: s, sMax: s }); }
 
-    var R = HW - 0.1;
+    var R = HW - 0.1;      // 벽이 레일에 닿는 끝 (시각용)
+    var RR = HW - 1.4;     // 레일 쪽에 1.4 틈을 남긴 충돌용 끝
 
     // 1. 워밍업: 부드러운 범퍼 지그재그
     bumper(0.046, -2.9, 0.7); bumper(0.054, 0.9, 0.8); bumper(0.063, -1.5, 0.9);
@@ -347,8 +352,8 @@
 
     // 5. 중앙 분할 섬: 두 레인으로 갈라졌다 합류 (입구는 둥근 코로 자연스럽게 갈라짐)
     bumper(0.2405, 0, 0.62);
-    wall(0.2435, 0, 0.2625, 0, 1.15, 0.55, true);
-    wall(0.265, -3.2, 0.273, -R, 1.15); wall(0.265, 3.2, 0.273, R, 1.15);
+    wall(0.2435, 0, 0.2605, 0, 1.15, 0.55, true);
+    bumper(0.2635, 0, 0.62);
     bumper(0.2515, -3.1, 0.7); bumper(0.2535, 3.1, 0.7); bumper(0.2595, -2.2, 0.6); bumper(0.2575, 2.3, 0.6);
 
     // 6. 이중 역회전 믹서
@@ -358,7 +363,7 @@
     wave(0.332); wave(0.341); wave(0.350); ramp(0.359, 6.0);
 
     // 8. 왕복 슬라이딩 게이트 3개
-    gate(0.378, 1.9, 3.0, 1.35); gate(0.392, 1.9, 3.2, 1.6); gate(0.406, 1.8, 3.0, 1.5);
+    gate(0.372, 2.1, 2.4, 2.2); gate(0.398, 2.1, 2.4, 2.5);
 
     // 9. 슬라럼 쐐기 (반대 방향)
     wall(0.430, R, 0.439, -1.0); wall(0.446, -R, 0.455, 1.0); wall(0.462, R, 0.471, -1.0); wall(0.478, -R, 0.487, 0.6);
@@ -377,12 +382,12 @@
     ramp(0.644, 6.0); wave(0.656); ramp(0.668, 5.4);
 
     // 14. 게이트 + 무빙 블록
-    gate(0.694, 1.9, 2.6, 1.7); block(0.708, 0, 2.6, 3.2, 1.9); gate(0.722, 1.8, 3.0, 1.4);
+    gate(0.690, 2.1, 2.4, 2.3); block(0.712, 0, 2.6, 3.2, 1.9); gate(0.730, 2.1, 2.4, 2.6);
 
     // 15. 두 번째 분할 섬 (레인 안에 핀)
     bumper(0.7495, 0, 0.62);
-    wall(0.7525, 0, 0.7675, 0, 1.15, 0.55, true);
-    wall(0.770, -3.2, 0.777, -R, 1.15); wall(0.770, 3.2, 0.777, R, 1.15);
+    wall(0.7525, 0, 0.7695, 0, 1.15, 0.55, true);
+    bumper(0.7725, 0, 0.62);
     bumper(0.758, -2.9, 0.55); bumper(0.762, -1.6, 0.5); bumper(0.758, 2.9, 0.55); bumper(0.762, 1.6, 0.5);
 
     // 16. 해머 게이트
@@ -534,13 +539,13 @@
 
       } else if (o.k === "wall") {
         // 곡선을 따라가도록 잘게 나눠서 벽 메쉬 생성
-        var len = Math.hypot(o.x2 - o.x1, o.u2 - o.u1);
+        var len = Math.hypot(o.vx2 - o.vx1, o.vu2 - o.vu1);
         var nChunks = Math.max(1, Math.ceil(len / 7));
         var mat = o.mi ? M.island : M.wall;
         for (var ci = 0; ci < nChunks; ci++) {
           var t0 = ci / nChunks, t1 = (ci + 1) / nChunks;
-          var xa = o.x1 + (o.x2 - o.x1) * t0, ua = o.u1 + (o.u2 - o.u1) * t0;
-          var xb = o.x1 + (o.x2 - o.x1) * t1, ub = o.u1 + (o.u2 - o.u1) * t1;
+          var xa = o.vx1 + (o.vx2 - o.vx1) * t0, ua = o.vu1 + (o.vu2 - o.vu1) * t0;
+          var xb = o.vx1 + (o.vx2 - o.vx1) * t1, ub = o.vu1 + (o.vu2 - o.vu1) * t1;
           var sm = (xa + xb) / 2 / trackLen, um = (ua + ub) / 2;
           var wf = sampleFrame(sm);
           var dir = new T.Vector3().addScaledVector(wf.t, xb - xa).addScaledVector(wf.r, ub - ua).normalize();
@@ -763,10 +768,11 @@
 
       // 정체 탈출: 오래 한 자리에 있으면 옆으로 튕겨 다시 굴러가게
       B.progT += dt;
-      if (B.progT > 1.6) {
-        if (B.s - B.progS < 1.4 / L) {
-          B.vs = Math.max(B.vs, 8.5);
-          B.vu = (rand() - 0.5) * 8;
+      if (B.progT > 1.1) {
+        if (B.s - B.progS < 1.6 / L) {
+          // 벽·레일 사이에 끼면 트랙 가운데 쪽으로 밀면서 앞으로 내보낸다
+          B.vs = Math.max(B.vs, 11);
+          B.vu = (B.u >= 0 ? -1 : 1) * 9;
         }
         B.progS = B.s; B.progT = 0;
       }
@@ -1150,7 +1156,7 @@
       sim.balls.forEach(function (B) { B.s = st; B.vs = 20; B.vu = 0; B.h = 0; B.vh = 0; B.done = false; B.progS = st; B.progT = 0; B.hitT = {}; });
       var steps = Math.round((secs || 20) * 120);
       for (var i2 = 0; i2 < steps; i2++) stepSim(1 / 120);
-      out.push({ from: +st.toFixed(3), moved: sim.balls.map(function (B) { return +((B.s - st) * trackLen).toFixed(0); }) });
+      out.push({ from: +st.toFixed(3), moved: sim.balls.map(function (B) { return +((B.s - st) * trackLen).toFixed(0); }), end: sim.balls.map(function (B) { return [+(B.s * 1000).toFixed(1), B.done ? 1 : 0]; }) });
     }
     return out;
   };
