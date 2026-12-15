@@ -896,6 +896,9 @@
     camLook.lerp(targetLook, kl);
     camera.position.copy(camPos);
     camera.lookAt(camLook);
+    if (DBG) window.__dc = {p: camera.position.toArray(), l: camLook.toArray(), fov: camera.fov, tight: tight, cm: curve.m, ca: curve.a, fs: focusS, H: height, back: backDist, ahead: lookAhead,
+      L: trackLen, pitch: Math.atan2(camera.position.y - camLook.y, Math.hypot(camera.position.x - camLook.x, camera.position.z - camLook.z)) * 57.3,
+      ballU: focusU, aspect: cssW / cssH};
 
     var wantFov = (idle ? 56 : 60) + (hasFocus ? Math.min(7, focusSpd * 0.3) : 0);
     camFov += (wantFov - camFov) * Math.min(1, dt * 4);
