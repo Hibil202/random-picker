@@ -96,9 +96,9 @@
   // ---------------------------------------------------------------- 3D 트랙 & 물리
   var THREE = null, renderer = null, scene = null, camera = null, glc = null;
   var trackCurve = null, trackLen = 360, frames = [];
-  var HW = 5.4; // 트랙 반폭
-  var SAMPLES = 460;
-  var START_S = 0.025, FIN_S = 0.965;
+  var HW = 5.6; // 트랙 반폭
+  var SAMPLES = 900;
+  var START_S = 0.014, FIN_S = 0.978;
   var sim = null, phase = "idle", mode = "first", decided = null, finCount = 0;
   var gateMesh = null, obsMeshes = [], ballMeshes = [];
   var confetti = [], toastTimer = 0, lastToast = 0, rankStr = "", rankAt = 0;
@@ -109,24 +109,37 @@
   function busy() { return phase === "count" || phase === "run"; }
 
   function buildSpline(T) {
-    // 3D로 굽이치며 내려가는 다이내믹 코스
+    // 3D로 굽이치며 내려가는 약 2배 길이의 다이내믹 코스
     var pts = [
       new T.Vector3(0, 0, 0),
       new T.Vector3(0, -3, -24),
-      new T.Vector3(18, -9, -48),
-      new T.Vector3(34, -18, -74),
-      new T.Vector3(16, -24, -104),
-      new T.Vector3(-18, -31, -130),
-      new T.Vector3(-36, -42, -158),
-      new T.Vector3(-14, -49, -188),
-      new T.Vector3(24, -56, -214),
-      new T.Vector3(38, -68, -242),
-      new T.Vector3(10, -76, -270),
-      new T.Vector3(-22, -84, -296),
-      new T.Vector3(-12, -95, -326),
-      new T.Vector3(12, -103, -356),
-      new T.Vector3(0, -114, -388),
-      new T.Vector3(0, -118, -412)
+      new T.Vector3(18, -9, -50),
+      new T.Vector3(36, -18, -78),
+      new T.Vector3(16, -24, -108),
+      new T.Vector3(-20, -31, -136),
+      new T.Vector3(-40, -42, -166),
+      new T.Vector3(-16, -49, -196),
+      new T.Vector3(24, -56, -224),
+      new T.Vector3(42, -68, -254),
+      new T.Vector3(12, -76, -284),
+      new T.Vector3(-24, -84, -312),
+      new T.Vector3(-44, -95, -342),
+      new T.Vector3(-14, -104, -374),
+      new T.Vector3(26, -112, -404),
+      new T.Vector3(44, -124, -436),
+      new T.Vector3(16, -132, -468),
+      new T.Vector3(-26, -140, -498),
+      new T.Vector3(-42, -152, -530),
+      new T.Vector3(-10, -160, -562),
+      new T.Vector3(28, -168, -592),
+      new T.Vector3(40, -180, -624),
+      new T.Vector3(8, -188, -656),
+      new T.Vector3(-28, -196, -686),
+      new T.Vector3(-18, -208, -718),
+      new T.Vector3(20, -216, -750),
+      new T.Vector3(28, -226, -782),
+      new T.Vector3(0, -236, -816),
+      new T.Vector3(0, -241, -846)
     ];
     trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
     trackLen = trackCurve.getLength();
@@ -177,7 +190,7 @@
       var pL = f.p.clone().addScaledVector(f.r, -HW);
       var pR = f.p.clone().addScaledVector(f.r, HW);
       pos.push(pL.x, pL.y, pL.z, pR.x, pR.y, pR.z);
-      uvs.push(0, f.s * 38, 1, f.s * 38);
+      uvs.push(0, f.s * 76, 1, f.s * 76);
 
       var pLT = pL.clone().addScaledVector(f.u, rh);
       var pRT = pR.clone().addScaledVector(f.u, rh);
@@ -241,9 +254,9 @@
     root.add(finPlane);
 
     // 중간 게이트 아치들 (시각적 속도감)
-    [0.18, 0.36, 0.54, 0.72, 0.88].forEach(function (gs, idx) {
+    [0.10, 0.22, 0.34, 0.46, 0.58, 0.70, 0.82, 0.92].forEach(function (gs, idx) {
       var gf = sampleFrame(gs);
-      var archCol = ["#3182f6", "#7048e8", "#15c47e", "#fe9800", "#f04452"][idx];
+      var archCol = ["#3182f6", "#7048e8", "#15c47e", "#fe9800", "#f04452", "#18a5a5", "#a234c7", "#3182f6"][idx];
       var arch = new T.Mesh(new T.TorusGeometry(HW + 0.3, 0.22, 8, 28, Math.PI), new T.MeshStandardMaterial({ color: archCol, roughness: 0.3 }));
       arch.position.copy(gf.p);
       var bm = new T.Matrix4().makeBasis(gf.r, gf.u, gf.t);
@@ -267,31 +280,44 @@
       balls.push({ who: who, name: names[who], col: cols[who], s: s, u: u, h: 0, vs: 0, vu: 0, vh: 0, R: R, done: false, place: 0, time: 0, spin: 0, spinAxis: 0 });
     });
 
-    // 장애물 배치 (회전 스위퍼, 무빙 블록, 범퍼 기둥, 부스트 패드, 점프 램프)
+    // 장애물 배치 (2배 길이 코스 전체에 걸쳐 고르게 배치)
     var obs = [
-      { k: "bumper", s: 0.09, u: -1.8, r: 0.75 }, { k: "bumper", s: 0.105, u: 1.9, r: 0.75 },
-      { k: "sweeper", s: 0.14, u: 0, len: 6.2, w: 2.3, ph: rand() * 6.28 },
-      { k: "boost", s: 0.165, u: -1.6, len: 0.025, w: 2.4 },
-      { k: "block", s: 0.20, u: 0, w: 2.6, amp: 3.1, spd: 2.1, ph: rand() * 6.28 },
-      { k: "bumper", s: 0.24, u: 0, r: 0.85 }, { k: "bumper", s: 0.255, u: -2.6, r: 0.65 }, { k: "bumper", s: 0.255, u: 2.6, r: 0.65 },
-      { k: "jump", s: 0.29, u: 0, w: 4.2 },
-      { k: "boost", s: 0.32, u: 1.8, len: 0.025, w: 2.4 },
-      { k: "sweeper", s: 0.36, u: -1.0, len: 5.4, w: -2.6, ph: rand() * 6.28 },
-      { k: "block", s: 0.41, u: 0, w: 2.8, amp: 3.2, spd: 2.4, ph: rand() * 6.28 },
-      { k: "bumper", s: 0.45, u: -1.9, r: 0.75 }, { k: "bumper", s: 0.46, u: 1.7, r: 0.75 },
-      { k: "jump", s: 0.495, u: 0, w: 4.5 },
-      { k: "boost", s: 0.525, u: -1.5, len: 0.025, w: 2.6 },
-      { k: "sweeper", s: 0.56, u: 0.8, len: 5.6, w: 2.7, ph: rand() * 6.28 },
-      { k: "block", s: 0.61, u: 0, w: 2.7, amp: 3.1, spd: 2.6, ph: rand() * 6.28 },
-      { k: "bumper", s: 0.65, u: 0, r: 0.85 }, { k: "bumper", s: 0.665, u: -2.5, r: 0.7 }, { k: "bumper", s: 0.665, u: 2.5, r: 0.7 },
-      { k: "jump", s: 0.695, u: 0, w: 4.2 },
-      { k: "boost", s: 0.725, u: 1.6, len: 0.025, w: 2.5 },
-      { k: "sweeper", s: 0.76, u: 0, len: 6.4, w: -2.9, ph: rand() * 6.28 },
-      { k: "block", s: 0.805, u: 0, w: 2.6, amp: 3.2, spd: 2.8, ph: rand() * 6.28 },
-      { k: "jump", s: 0.84, u: 0, w: 4.4 },
-      { k: "sweeper", s: 0.875, u: 0, len: 6.0, w: 3.1, ph: rand() * 6.28 },
-      { k: "boost", s: 0.905, u: 0, len: 0.03, w: 3.4 },
-      { k: "block", s: 0.935, u: 0, w: 2.4, amp: 3.3, spd: 3.0, ph: rand() * 6.28 }
+      { k: "bumper", s: 0.05, u: -1.8, r: 0.75 }, { k: "bumper", s: 0.06, u: 1.9, r: 0.75 },
+      { k: "sweeper", s: 0.08, u: 0, len: 6.2, w: 2.3, ph: rand() * 6.28 },
+      { k: "boost", s: 0.095, u: -1.6, len: 0.015, w: 2.5 },
+      { k: "block", s: 0.115, u: 0, w: 2.6, amp: 3.2, spd: 2.1, ph: rand() * 6.28 },
+      { k: "bumper", s: 0.14, u: 0, r: 0.85 }, { k: "bumper", s: 0.15, u: -2.6, r: 0.65 }, { k: "bumper", s: 0.15, u: 2.6, r: 0.65 },
+      { k: "jump", s: 0.17, u: 0, w: 4.4 },
+      { k: "boost", s: 0.19, u: 1.8, len: 0.015, w: 2.5 },
+      { k: "sweeper", s: 0.21, u: -1.0, len: 5.5, w: -2.5, ph: rand() * 6.28 },
+      { k: "block", s: 0.24, u: 0, w: 2.8, amp: 3.3, spd: 2.3, ph: rand() * 6.28 },
+      { k: "bumper", s: 0.265, u: -2.0, r: 0.75 }, { k: "bumper", s: 0.275, u: 1.8, r: 0.75 },
+      { k: "jump", s: 0.295, u: 0, w: 4.6 },
+      { k: "boost", s: 0.315, u: -1.5, len: 0.016, w: 2.6 },
+      { k: "sweeper", s: 0.335, u: 0.9, len: 5.6, w: 2.7, ph: rand() * 6.28 },
+      { k: "block", s: 0.365, u: 0, w: 2.7, amp: 3.2, spd: 2.5, ph: rand() * 6.28 },
+      { k: "bumper", s: 0.39, u: 0, r: 0.85 }, { k: "bumper", s: 0.40, u: -2.5, r: 0.7 }, { k: "bumper", s: 0.40, u: 2.5, r: 0.7 },
+      { k: "jump", s: 0.425, u: 0, w: 4.4 },
+      { k: "boost", s: 0.445, u: 1.6, len: 0.015, w: 2.6 },
+      { k: "sweeper", s: 0.47, u: 0, len: 6.4, w: -2.8, ph: rand() * 6.28 },
+      { k: "block", s: 0.50, u: 0, w: 2.8, amp: 3.2, spd: 2.6, ph: rand() * 6.28 },
+      { k: "bumper", s: 0.525, u: -1.8, r: 0.75 }, { k: "bumper", s: 0.535, u: 1.9, r: 0.75 },
+      { k: "boost", s: 0.56, u: 0, len: 0.016, w: 3.0 },
+      { k: "sweeper", s: 0.59, u: -0.9, len: 5.8, w: 2.9, ph: rand() * 6.28 },
+      { k: "jump", s: 0.615, u: 0, w: 4.5 },
+      { k: "block", s: 0.645, u: 0, w: 2.7, amp: 3.3, spd: 2.7, ph: rand() * 6.28 },
+      { k: "bumper", s: 0.67, u: 0, r: 0.85 }, { k: "bumper", s: 0.68, u: -2.6, r: 0.7 }, { k: "bumper", s: 0.68, u: 2.6, r: 0.7 },
+      { k: "boost", s: 0.705, u: -1.6, len: 0.015, w: 2.6 },
+      { k: "sweeper", s: 0.73, u: 0.8, len: 6.0, w: -3.0, ph: rand() * 6.28 },
+      { k: "jump", s: 0.76, u: 0, w: 4.5 },
+      { k: "block", s: 0.79, u: 0, w: 2.8, amp: 3.3, spd: 2.8, ph: rand() * 6.28 },
+      { k: "bumper", s: 0.815, u: -1.9, r: 0.75 }, { k: "bumper", s: 0.825, u: 1.9, r: 0.75 },
+      { k: "sweeper", s: 0.85, u: 0, len: 6.4, w: 3.1, ph: rand() * 6.28 },
+      { k: "boost", s: 0.875, u: 1.5, len: 0.016, w: 2.8 },
+      { k: "jump", s: 0.90, u: 0, w: 4.6 },
+      { k: "block", s: 0.925, u: 0, w: 2.6, amp: 3.3, spd: 3.0, ph: rand() * 6.28 },
+      { k: "sweeper", s: 0.945, u: 0, len: 6.2, w: -3.2, ph: rand() * 6.28 },
+      { k: "boost", s: 0.96, u: 0, len: 0.015, w: 3.6 }
     ];
 
     return { balls: balls, obs: obs, finished: [], started: false, t: 0, hits: [] };
@@ -512,18 +538,23 @@
         om.mesh.rotateY(o.ang || 0);
       }
     });
-    // 공 위치 및 회전
+    // 공 위치 및 실제 진행 방향에 맞춘 구름 회전
     ballMeshes.forEach(function (bm) {
       var B = bm.B;
-      var sPos = B.done ? FIN_S + 0.01 + ((B.place - 1) * 0.002) : B.s;
+      var sPos = B.done ? FIN_S + 0.006 + ((B.place - 1) * 0.0012) : B.s;
       var f = sampleFrame(sPos);
       var wp = f.p.clone().addScaledVector(f.r, B.u).addScaledVector(f.u, B.R + B.h);
       bm.mesh.position.copy(wp);
       if (sim.started && !B.done) {
-        bm.mesh.rotateOnWorldAxis(f.r, (B.vs * dt) / B.R);
+        // 오른손 좌표계 기준: +r 축 음의 회전이 전방(+t) 구름, +t 축 양의 회전이 우측(+r) 구름
+        var airScale = B.h > 0.05 ? 0.35 : 1;
+        bm.mesh.rotateOnWorldAxis(f.r, -((B.vs * dt) / B.R) * airScale);
+        if (Math.abs(B.vu) > 0.05) {
+          bm.mesh.rotateOnWorldAxis(f.t, ((B.vu * dt) / B.R) * airScale);
+        }
       }
     });
-    // 드론 추격 카메라
+    // 드론 추격 카메라: 더 넓고 멀리서 트랙과 선두권을 함께 조망
     var live = sim.balls.filter(function (B) { return !B.done; });
     var focusS = START_S, focusU = 0, focusSpd = 0;
     if (live.length) {
@@ -534,18 +565,21 @@
     } else {
       focusS = FIN_S;
     }
-    var backS = Math.max(0, focusS - (phase === "run" ? 0.024 : 0.018));
-    var fwdS = Math.min(1, focusS + 0.042);
+    var backDist = phase === "run" ? 23 : 16;
+    var heightOff = phase === "run" ? 12.5 : 8.5;
+    var lookDist = 36;
+    var backS = Math.max(0, focusS - backDist / trackLen);
+    var fwdS = Math.min(1, focusS + lookDist / trackLen);
     var bf = sampleFrame(backS), ff = sampleFrame(fwdS);
-    var targetPos = bf.p.clone().addScaledVector(bf.u, phase === "run" ? 5.2 : 4.2).addScaledVector(bf.r, focusU * 0.45);
-    var targetLook = ff.p.clone().addScaledVector(ff.u, 0.8).addScaledVector(ff.r, focusU * 0.25);
+    var targetPos = bf.p.clone().addScaledVector(bf.u, heightOff).addScaledVector(bf.r, focusU * 0.35);
+    var targetLook = ff.p.clone().addScaledVector(ff.u, 0.5).addScaledVector(ff.r, focusU * 0.18);
     if (!camPos) { camPos = targetPos.clone(); camLook = targetLook.clone(); }
-    var k = 1 - Math.exp(-5.5 * dt);
+    var k = 1 - Math.exp(-5.0 * dt);
     camPos.lerp(targetPos, k);
     camLook.lerp(targetLook, k);
     camera.position.copy(camPos);
     camera.lookAt(camLook);
-    var wantFov = 56 + Math.min(12, focusSpd * 0.55);
+    var wantFov = 58 + Math.min(10, focusSpd * 0.42);
     camFov += (wantFov - camFov) * Math.min(1, dt * 4);
     if (Math.abs(camera.fov - camFov) > 0.05) { camera.fov = camFov; camera.updateProjectionMatrix(); }
     renderer.render(scene, camera);
@@ -767,8 +801,8 @@
     renderer.shadowMap.enabled = true;
     renderer.setClearColor("#eef3fa");
     scene = new T.Scene();
-    scene.fog = new T.Fog("#eef3fa", 70, 210);
-    camera = new T.PerspectiveCamera(58, cssW / Math.max(1, cssH), 0.3, 300);
+    scene.fog = new T.Fog("#eef3fa", 130, 380);
+    camera = new T.PerspectiveCamera(58, cssW / Math.max(1, cssH), 0.3, 500);
     var hemi = new T.HemisphereLight(0xffffff, 0x9aa3b2, 0.9);
     var sun = new T.DirectionalLight(0xffffff, 1.8);
     sun.position.set(40, 80, 30);
