@@ -279,23 +279,23 @@
     });
 
     // 트랙 아래로 깔린 구름바다: 비어 보이던 배경에 깊이감을 준다 (인스턴스 1회 드로우)
-    var CLOUDS = 46, PER = 5;
-    var cloudGeo = new T.IcosahedronGeometry(1, 1);
-    var cloudMat = new T.MeshStandardMaterial({ color: "#ffffff", roughness: 1, metalness: 0, flatShading: true });
+    var CLOUDS = 40, PER = 5;
+    var cloudGeo = new T.IcosahedronGeometry(1, 2);
+    var cloudMat = new T.MeshStandardMaterial({ color: "#ffffff", roughness: 1, metalness: 0, emissive: "#eaf2ff", emissiveIntensity: 0.45, flatShading: false });
     var cinst = new T.InstancedMesh(cloudGeo, cloudMat, CLOUDS * PER);
     var mtxC = new T.Matrix4(), qC = new T.Quaternion(), scC = new T.Vector3(), posC = new T.Vector3(), eC = new T.Euler();
     var kc = 0;
     for (var ci = 0; ci < CLOUDS; ci++) {
       var cf = sampleFrame(rand());
-      var side = (rand() - 0.5) * 2;
-      var off = 16 + rand() * 95;
-      var drop = 20 + rand() * 60;
-      var bx = cf.p.x + cf.r.x * side * off + cf.t.x * (rand() - 0.5) * 40;
+      var side = rand() < 0.5 ? -1 : 1;
+      var off = 34 + rand() * 130;
+      var drop = 42 + rand() * 70;
+      var bx = cf.p.x + cf.r.x * side * off + cf.t.x * (rand() - 0.5) * 50;
       var by = cf.p.y - drop;
-      var bz = cf.p.z + cf.r.z * side * off + cf.t.z * (rand() - 0.5) * 40;
+      var bz = cf.p.z + cf.r.z * side * off + cf.t.z * (rand() - 0.5) * 50;
       for (var pj = 0; pj < PER; pj++) {
-        posC.set(bx + (rand() - 0.5) * 18, by + (rand() - 0.5) * 5, bz + (rand() - 0.5) * 18);
-        scC.set(6 + rand() * 11, 2.6 + rand() * 3.4, 6 + rand() * 11);
+        posC.set(bx + (rand() - 0.5) * 22, by + (rand() - 0.5) * 6, bz + (rand() - 0.5) * 22);
+        scC.set(7 + rand() * 12, 3 + rand() * 3.5, 7 + rand() * 12);
         eC.set(0, rand() * 6.283, 0);
         qC.setFromEuler(eC);
         mtxC.compose(posC, qC, scC);
@@ -345,11 +345,11 @@
       us.forEach(function (u) { bumper(s, u, 0.55); });
     });
 
-    // 5. 중앙 분할 섬: 두 레인으로 갈라졌다 합류
-    wall(0.230, -R, 0.238, -0.55, 1.15); wall(0.230, R, 0.238, 0.55, 1.15);
-    wall(0.240, 0, 0.262, 0, 1.15, 0.55, true);
-    wall(0.264, -0.55, 0.272, -R, 1.15); wall(0.264, 0.55, 0.272, R, 1.15);
-    bumper(0.250, -3.0, 0.7); bumper(0.252, 3.0, 0.7); bumper(0.259, -2.1, 0.6); bumper(0.257, 2.4, 0.6);
+    // 5. 중앙 분할 섬: 두 레인으로 갈라졌다 합류 (입구는 둥근 코로 자연스럽게 갈라짐)
+    bumper(0.2405, 0, 0.62);
+    wall(0.2435, 0, 0.2625, 0, 1.15, 0.55, true);
+    wall(0.265, -3.2, 0.273, -R, 1.15); wall(0.265, 3.2, 0.273, R, 1.15);
+    bumper(0.2515, -3.1, 0.7); bumper(0.2535, 3.1, 0.7); bumper(0.2595, -2.2, 0.6); bumper(0.2575, 2.3, 0.6);
 
     // 6. 이중 역회전 믹서
     mixer(0.290, -2.9, 4.6, 2.6); mixer(0.304, 2.9, 4.6, -2.6);
@@ -380,10 +380,10 @@
     gate(0.694, 1.9, 2.6, 1.7); block(0.708, 0, 2.6, 3.2, 1.9); gate(0.722, 1.8, 3.0, 1.4);
 
     // 15. 두 번째 분할 섬 (레인 안에 핀)
-    wall(0.740, -R, 0.747, -0.55, 1.15); wall(0.740, R, 0.747, 0.55, 1.15);
-    wall(0.749, 0, 0.767, 0, 1.15, 0.55, true);
-    wall(0.769, -0.55, 0.776, -R, 1.15); wall(0.769, 0.55, 0.776, R, 1.15);
-    bumper(0.755, -2.7, 0.55); bumper(0.759, -1.4, 0.5); bumper(0.755, 2.7, 0.55); bumper(0.759, 1.4, 0.5);
+    bumper(0.7495, 0, 0.62);
+    wall(0.7525, 0, 0.7675, 0, 1.15, 0.55, true);
+    wall(0.770, -3.2, 0.777, -R, 1.15); wall(0.770, 3.2, 0.777, R, 1.15);
+    bumper(0.758, -2.9, 0.55); bumper(0.762, -1.6, 0.5); bumper(0.758, 2.9, 0.55); bumper(0.762, 1.6, 0.5);
 
     // 16. 해머 게이트
     hammer(0.793, 0, 1.0, 4.3, 1.4); bumper(0.806, -3.4, 0.7); bumper(0.806, 3.4, 0.7); hammer(0.816, 0, 0.9, 4.2, 2.0);
@@ -393,8 +393,8 @@
 
     // 18. 핀볼 숲 2
     [0.893, 0.902, 0.911].forEach(function (s, row) {
-      var us = row === 1 ? [-3.0, -1.0, 1.0, 3.0] : [-4.0, -2.0, 0, 2.0, 4.0];
-      us.forEach(function (u) { bumper(s, u, 0.52); });
+      var us = row === 1 ? [-3.0, -0.6, 1.8, 4.2] : [-4.2, -1.8, 0.6, 3.0];
+      us.forEach(function (u) { bumper(s, u, 0.5); });
     });
     bumper(0.919, 0, 0.8);
 
@@ -1142,6 +1142,18 @@
   $(".rclear").addEventListener("click", function () { if (busy()) return; ta.value = ""; ta.dispatchEvent(new Event("input")); ta.focus(); });
 
   assign(); renderChips(); fit();
+  window.__audit = function (from, to, step, secs) {
+    var out = [];
+    for (var st = from; st <= to + 1e-9; st += step) {
+      build();
+      sim.started = true; sim.t = 0; sim.finished = [];
+      sim.balls.forEach(function (B) { B.s = st; B.vs = 20; B.vu = 0; B.h = 0; B.vh = 0; B.done = false; B.progS = st; B.progT = 0; B.hitT = {}; });
+      var steps = Math.round((secs || 20) * 120);
+      for (var i2 = 0; i2 < steps; i2++) stepSim(1 / 120);
+      out.push({ from: +st.toFixed(3), moved: sim.balls.map(function (B) { return +((B.s - st) * trackLen).toFixed(0); }) });
+    }
+    return out;
+  };
   if (window.ResizeObserver) new ResizeObserver(fit).observe(stage);
   else window.addEventListener("resize", fit);
 
