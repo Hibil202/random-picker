@@ -106,6 +106,7 @@
   var camPos = null, camLook = null, camFov = 58, camReady = false;
   var running = false, quietUntil = 0, lastTs = 0, acc = 0;
   var STEP = 1 / 120;
+  var DBG = /[?&]at=/.test(location.search);
 
   function busy() { return phase === "count" || phase === "run"; }
 
@@ -888,9 +889,9 @@
       }
     }
 
-    if (!camPos || !camReady) { camPos = targetPos.clone(); camLook = targetLook.clone(); camReady = true; }
-    var kp = 1 - Math.exp(-8.5 * Math.min(dt, 0.05));
-    var kl = 1 - Math.exp(-11 * Math.min(dt, 0.05));
+    if (DBG || !camPos || !camReady) { camPos = targetPos.clone(); camLook = targetLook.clone(); camReady = true; }
+    var kp = DBG ? 1 : 1 - Math.exp(-8.5 * Math.min(dt, 0.05));
+    var kl = DBG ? 1 : 1 - Math.exp(-11 * Math.min(dt, 0.05));
     camPos.lerp(targetPos, kp);
     camLook.lerp(targetLook, kl);
     camera.position.copy(camPos);
@@ -1063,6 +1064,8 @@
     save(); renderChips();
     build();
     mode = (el.querySelector('input[name="rmode"]:checked') || {}).value || "first";
+    var _m = (location.search.match(/[?&]at=([0-9.]+)/) || [])[1];
+    if (_m) { var _at = +_m; sim.balls.forEach(function (B) { B.s = _at; B.vs = 21; }); sim.started = true; phase = "run"; }
     phase = "count";
     el.classList.add("racing"); el.classList.remove("finished");
     goBtn.disabled = true; goBtn.textContent = "달리는 중…";
