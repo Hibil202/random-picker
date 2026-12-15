@@ -31,7 +31,7 @@ window.__GA4_STATIC = true;
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="site.webmanifest">
 <meta name="apple-mobile-web-app-title" content="골라줘">
-<link rel="stylesheet" href="style.css?v=53eef25b">
+<link rel="stylesheet" href="style.css?v=b3ec20d8">
 <meta name="google-adsense-account" content="ca-pub-6357760379773666">
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6357760379773666" crossorigin="anonymous"></script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebApplication", "name": "구슬 레이스 뽑기", "url": "https://hibil202.github.io/random-picker/", "applicationCategory": "UtilitiesApplication", "operatingSystem": "All", "inLanguage": "ko", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "KRW"}, "description": "참가자마다 색깔 공을 하나씩 정하고 하나 둘 셋에 동시에 굴려 결승선 순서로 당첨자를 뽑는 무료 구슬 레이스(공 굴리기 추첨). 풍차, 갈림길, 점프대, 범퍼, 진자 망치를 지나며 순위가 계속 바뀌어요. 커피 내기, 순서 정하기, 벌칙 뽑기에 휴대폰으로 바로."}</script>
@@ -43,7 +43,7 @@ window.__GA4_STATIC = true;
 <header class="top"><div class="in"><a class="logo" href="./">골라줘<span>!</span></a>
 <nav class="top"><a href="about/">소개</a></nav></div></header>
 <main>
-<nav class="tabs" aria-label="도구"><a href="./" class="on" aria-current="page">🏁 구슬 레이스</a><a href="roulette/">🎯 룰렛</a><a href="ladder/">🪜 사다리타기</a><a href="draw/">🎟️ 제비뽑기</a><a href="team/">👥 팀 나누기</a><a href="number/">🔢 숫자·로또</a><a href="lunch/">🍱 점심 메뉴</a></nav>
+<nav class="tabs" aria-label="도구"><a href="./" class="on" aria-current="page">🏁 구슬 레이스</a><a href="drone-race/">🛸 드론 레이스</a><a href="roulette/">🎯 룰렛</a><a href="ladder/">🪜 사다리타기</a><a href="draw/">🎟️ 제비뽑기</a><a href="team/">👥 팀 나누기</a><a href="number/">🔢 숫자·로또</a><a href="lunch/">🍱 점심 메뉴</a></nav>
 <section class="hero"><h1>구슬 레이스 뽑기</h1><p class="lead">이름마다 공이 하나씩. 출발하면 물리 엔진으로 진짜처럼 굴러가고, 결승선 순서대로 순위가 정해져요.</p></section>
 <div class="card tool race" data-tool="race">
 <div class="rstage">
@@ -79,12 +79,10 @@ window.__GA4_STATIC = true;
 <li><b>순서 정하기</b>: 레이스가 끝나면 모든 공의 도착 순서와 기록이 나와서 발표 순서나 게임 순서를 한 번에 정할 수 있어요.</li></ul>
 <h2>코스에는 이런 장애물이 있어요</h2>
 <ul><li><b>핀볼 숲</b>: 촘촘한 못과 튕겨 내는 범퍼 사이를 지나며 공들이 흩어져요.</li>
-<li><b>풍차</b>: 돌아가는 날개가 공을 쳐 내거나 실어 넘겨요. 타이밍에 따라 순위가 크게 바뀌어요.</li>
-<li><b>점프대와 가속 레일</b>: 지그재그 미끄럼틀 끝에서 공이 튀어 올라 다음 칸으로 넘어가요.</li>
-<li><b>갈림길과 지름길</b>: 왼쪽 길로 가면 회전 막대와 지름길 구멍을, 오른쪽 길로 가면 범퍼를 만나요.</li>
-<li><b>시소와 움직이는 막대</b>: 공의 무게로 기울어지는 시소, 좌우로 오가는 막대가 길을 바꿔요.</li>
-<li><b>되돌이 구멍</b>: 결승 직전 구멍에 빠지면 중간으로 되돌아가요.</li>
-<li><b>진자 망치</b>: 결승선 바로 앞에서 커다란 망치가 좌우로 흔들려요. 제대로 맞으면 공이 멀리 날아가서 마지막까지 순위가 뒤집혀요.</li></ul>
+<li><b>풍차·스핀 룰렛</b>: 돌아가는 2·3·4날 날개가 공을 쳐 내거나 실어 넘겨요. 타이밍에 따라 순위가 크게 바뀌어요.</li>
+<li><b>점프대와 가속 레일</b>: 지그재그 미끄럼틀과 캐년에서 공이 가속하고 튀어 올라 다음 구간으로 넘어가요.</li>
+<li><b>갈림길과 시소 릴레이</b>: 회전 막대, 연속 시소, 좌우로 오가는 무빙 패들이 공의 길을 바꿔요.</li>
+<li><b>더블·라스트 진자 망치</b>: 구간 중간과 결승선 앞에서 커다란 망치가 좌우로 흔들려 마지막까지 순위가 뒤집혀요.</li></ul>
 <p>공과 장애물은 빛과 그림자가 있는 입체 화면으로 그려져요. 입체 화면을 지원하지 않는 기기에서는 같은 레이스가 평면 화면으로 보여요.</p>
 <h2>정말 공정한가요?</h2>
 <p>출발 상자 안 공의 자리는 브라우저의 암호용 난수로 섞어서 정하고, 그 뒤 움직임은 실제 물리 법칙(중력, 충돌, 반발)을 계산하는 물리 엔진이 정해요. 풍차의 처음 각도, 시소 기울기, 망치가 흔들리는 박자도 매번 무작위라서 같은 멤버로 다시 해도 결과가 달라요. 누구의 이름이나 색깔도 결과에 영향을 주지 않아요.</p>
@@ -93,7 +91,7 @@ window.__GA4_STATIC = true;
 <div class="faq"><details><summary>몇 명까지 함께 달릴 수 있나요?</summary><p>2명부터 30명까지 달릴 수 있어요. 인원이 많아지면 공이 조금 작아지고, 이름표는 선두 세 명과 꼴찌에게만 보여요.</p></details><details><summary>한 판은 얼마나 걸리나요?</summary><p>보통 1등은 20~30초, 마지막 공까지는 30~45초쯤 걸려요. 결승이 박빙이면 화면이 잠깐 느리게 흘러가요.</p></details><details><summary>공이 끼어서 멈추면 어떻게 되나요?</summary><p>한 자리에 오래 머문 공은 살짝 튕겨 다시 굴러가게 해 두어서 레이스가 멈추지 않아요.</p></details><details><summary>같은 이름을 두 번 적으면요?</summary><p>‘민준’, ‘민준2’처럼 뒤에 번호를 붙여 서로 다른 공으로 달려요.</p></details><details><summary>입력한 이름이 저장되나요?</summary><p>서버로는 보내지 않아요. 다음에 다시 쓰기 편하도록 이 기기의 브라우저에만 저장되고, ‘모두 지우기’로 언제든 지울 수 있어요.</p></details></div>
 </article>
 <section class="cp" aria-label="쿠팡 상품"><p class="cp-t">완구·취미 인기 상품</p><div class="cp-b"><script src="https://ads-partners.coupang.com/g.js"></script><script>(function(o){var p=document.currentScript.parentNode;o.width=String(Math.min(680,p.clientWidth||340));new PartnersCoupang.G(o)})({"id": 1065814, "template": "carousel", "trackingCode": "AF5140895", "height": "140", "tsource": ""})</script></div><p class="cp-d">이 게시물은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.</p></section>
-<h2>다른 랜덤 도구</h2><ul class="tools"><li><a href="roulette/"><i class="ic" aria-hidden="true">🎯</i><b>룰렛 돌리기</b><small>항목을 넣고 돌림판을 돌려 하나를 골라요</small></a></li><li><a href="ladder/"><i class="ic" aria-hidden="true">🪜</i><b>사다리타기</b><small>이름과 결과를 넣고 사다리 게임</small></a></li><li><a href="draw/"><i class="ic" aria-hidden="true">🎟️</i><b>제비뽑기</b><small>명단에서 당첨자를 무작위로 뽑아요</small></a></li><li><a href="team/"><i class="ic" aria-hidden="true">👥</i><b>팀 나누기</b><small>명단을 무작위로 팀·조 편성</small></a></li><li><a href="number/"><i class="ic" aria-hidden="true">🔢</i><b>랜덤 숫자 뽑기 · 로또 번호</b><small>범위 안 숫자 추첨, 로또 번호 생성</small></a></li><li><a href="lunch/"><i class="ic" aria-hidden="true">🍱</i><b>점심 메뉴 룰렛</b><small>오늘 뭐 먹지? 메뉴 추천 룰렛</small></a></li></ul>
+<h2>다른 랜덤 도구</h2><ul class="tools"><li><a href="drone-race/"><i class="ic" aria-hidden="true">🛸</i><b>3D 드론 마블 레이스</b><small>드론 시점으로 따라가며 즐기는 3D 구슬 레이스 추첨</small></a></li><li><a href="roulette/"><i class="ic" aria-hidden="true">🎯</i><b>룰렛 돌리기</b><small>항목을 넣고 돌림판을 돌려 하나를 골라요</small></a></li><li><a href="ladder/"><i class="ic" aria-hidden="true">🪜</i><b>사다리타기</b><small>이름과 결과를 넣고 사다리 게임</small></a></li><li><a href="draw/"><i class="ic" aria-hidden="true">🎟️</i><b>제비뽑기</b><small>명단에서 당첨자를 무작위로 뽑아요</small></a></li><li><a href="team/"><i class="ic" aria-hidden="true">👥</i><b>팀 나누기</b><small>명단을 무작위로 팀·조 편성</small></a></li><li><a href="number/"><i class="ic" aria-hidden="true">🔢</i><b>랜덤 숫자 뽑기 · 로또 번호</b><small>범위 안 숫자 추첨, 로또 번호 생성</small></a></li><li><a href="lunch/"><i class="ic" aria-hidden="true">🍱</i><b>점심 메뉴 룰렛</b><small>오늘 뭐 먹지? 메뉴 추천 룰렛</small></a></li></ul>
 <section class="sis"><h2>함께 쓰면 좋은 무료 도구</h2><ul class="tools"><li><a href="https://hibil202.github.io/Semteo/"><i class="ic" aria-hidden="true">🧮</i><b>셈터 생활 계산기</b><small>연말정산·실업급여·퇴직금·대출 이자 계산과 인터넷 속도 측정</small></a></li><li><a href="https://hibil202.github.io/car/"><i class="ic" aria-hidden="true">🚗</i><b>차셈 자동차 계산기</b><small>자동차세·연납 할인·취득세·할부 이자·유류비 계산</small></a></li><li><a href="https://hibil202.github.io/welfare-calculator/"><i class="ic" aria-hidden="true">♿</i><b>복지계산기</b><small>장애인 가구 전기·가스·통신비·자동차세 감면 계산</small></a></li><li><a href="https://hibil202.github.io/creator-toolkit/"><i class="ic" aria-hidden="true">🎬</i><b>HookCraft 크리에이터 툴킷</b><small>유튜브 썸네일 미리보기, 제목 점검, 쇼츠 대본 시간 계산</small></a></li></ul></section>
 <p class="small">최종 확인일: 2026-12-12</p>
 
@@ -103,8 +101,8 @@ window.__GA4_STATIC = true;
 <p class="sisl">다른 무료 도구: <a href="https://hibil202.github.io/">쓸모 전체 도구</a><a href="https://hibil202.github.io/Semteo/">셈터 생활 계산기</a><a href="https://hibil202.github.io/car/">차셈</a><a href="https://hibil202.github.io/welfare-calculator/">복지계산기</a><a href="https://hibil202.github.io/creator-toolkit/">HookCraft</a></p>
 <p>골라줘 · 룰렛·사다리타기·제비뽑기 무료 랜덤 도구. 결과는 브라우저 안에서 무작위로 정해지며, 도박이나 공식 추첨에는 쓰지 마세요.</p>
 </div></footer>
-<script src="js/core.js?v=53eef25b" defer></script><script src="js/app.js?v=53eef25b" defer></script><script src="js/matter.min.js?v=53eef25b" defer></script><script src="js/race-core.js?v=53eef25b" defer></script><script src="js/race.js?v=53eef25b" defer></script>
-<script src="js/site.js?v=53eef25b" defer></script>
+<script src="js/core.js?v=b3ec20d8" defer></script><script src="js/app.js?v=b3ec20d8" defer></script><script src="js/matter.min.js?v=b3ec20d8" defer></script><script src="js/race-core.js?v=b3ec20d8" defer></script><script src="js/race.js?v=b3ec20d8" defer></script>
+<script src="js/site.js?v=b3ec20d8" defer></script>
 <script src="https://hibil202.github.io/pwa-hint.js" data-name="골라줘" defer></script>
 </body>
 </html>
