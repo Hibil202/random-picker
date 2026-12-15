@@ -106,7 +106,6 @@
   var camPos = null, camLook = null, camFov = 58, camReady = false;
   var running = false, quietUntil = 0, lastTs = 0, acc = 0;
   var STEP = 1 / 120;
-  var DBG = /[?&]at=/.test(location.search);
 
   function busy() { return phase === "count" || phase === "run"; }
 
@@ -288,8 +287,9 @@
     for (var ci = 0; ci < CLOUDS; ci++) {
       var cf = sampleFrame(rand());
       var side = rand() < 0.5 ? -1 : 1;
-      var off = 34 + rand() * 130;
-      var drop = 42 + rand() * 70;
+      var high = ci % 3 === 0;   // 멀리 높이 뜬 구름: 비어 보이는 하늘도 채운다
+      var off = high ? 95 + rand() * 200 : 34 + rand() * 130;
+      var drop = high ? -(26 + rand() * 85) : 42 + rand() * 70;
       var bx = cf.p.x + cf.r.x * side * off + cf.t.x * (rand() - 0.5) * 50;
       var by = cf.p.y - drop;
       var bz = cf.p.z + cf.r.z * side * off + cf.t.z * (rand() - 0.5) * 50;
@@ -923,16 +923,13 @@
       }
     }
 
-    if (DBG || !camPos || !camReady) { camPos = targetPos.clone(); camLook = targetLook.clone(); camReady = true; }
-    var kp = DBG ? 1 : 1 - Math.exp(-8.5 * Math.min(dt, 0.05));
-    var kl = DBG ? 1 : 1 - Math.exp(-11 * Math.min(dt, 0.05));
+    if (!camPos || !camReady) { camPos = targetPos.clone(); camLook = targetLook.clone(); camReady = true; }
+    var kp = 1 - Math.exp(-8.5 * Math.min(dt, 0.05));
+    var kl = 1 - Math.exp(-11 * Math.min(dt, 0.05));
     camPos.lerp(targetPos, kp);
     camLook.lerp(targetLook, kl);
     camera.position.copy(camPos);
     camera.lookAt(camLook);
-    if (DBG) window.__dc = {p: camera.position.toArray(), l: camLook.toArray(), fov: camera.fov, tight: tight, cm: curve.m, ca: curve.a, fs: focusS, H: height, back: backDist, ahead: lookAhead,
-      L: trackLen, pitch: Math.atan2(camera.position.y - camLook.y, Math.hypot(camera.position.x - camLook.x, camera.position.z - camLook.z)) * 57.3,
-      ballU: focusU, aspect: cssW / cssH, dts: sim.balls.map(function (b) { return [b.s, b.h.toFixed(1), b.vs.toFixed(1)]; }) };
 
     var wantFov = (idle ? 55 : 57) + (hasFocus ? Math.min(5, focusSpd * 0.25) : 0);
     camFov += (wantFov - camFov) * Math.min(1, dt * 4);
@@ -1101,8 +1098,6 @@
     save(); renderChips();
     build();
     mode = (el.querySelector('input[name="rmode"]:checked') || {}).value || "first";
-    var _m = (location.search.match(/[?&]at=([0-9.]+)/) || [])[1] || (window.__at ? String(window.__at) : null);
-    if (_m) { var _at = +_m; sim.balls.forEach(function (B) { B.s = _at; B.vs = 21; }); sim.started = true; window.__fr = frames.map(function (f) { return f.curv; }); window.__L = trackLen; }
     phase = "count";
     el.classList.add("racing"); el.classList.remove("finished");
     goBtn.disabled = true; goBtn.textContent = "달리는 중…";
@@ -1148,18 +1143,6 @@
   $(".rclear").addEventListener("click", function () { if (busy()) return; ta.value = ""; ta.dispatchEvent(new Event("input")); ta.focus(); });
 
   assign(); renderChips(); fit();
-  window.__audit = function (from, to, step, secs) {
-    var out = [];
-    for (var st = from; st <= to + 1e-9; st += step) {
-      build();
-      sim.started = true; sim.t = 0; sim.finished = [];
-      sim.balls.forEach(function (B) { B.s = st; B.vs = 20; B.vu = 0; B.h = 0; B.vh = 0; B.done = false; B.progS = st; B.progT = 0; B.hitT = {}; });
-      var steps = Math.round((secs || 20) * 120);
-      for (var i2 = 0; i2 < steps; i2++) stepSim(1 / 120);
-      out.push({ from: +st.toFixed(3), moved: sim.balls.map(function (B) { return +((B.s - st) * trackLen).toFixed(0); }), end: sim.balls.map(function (B) { return [+(B.s * 1000).toFixed(1), B.done ? 1 : 0]; }) });
-    }
-    return out;
-  };
   if (window.ResizeObserver) new ResizeObserver(fit).observe(stage);
   else window.addEventListener("resize", fit);
 
