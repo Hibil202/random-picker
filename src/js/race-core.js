@@ -5,7 +5,7 @@
   else root.GollaRace = api;
 })(typeof self !== "undefined" ? self : this, function () {
   var W = 360;            // 코스 폭 (월드 단위)
-  var FINISH = 2700;      // 결승선 높이
+  var FINISH = 5200;      // 결승선 높이 (약 2배로 확장)
   var STEP = 1000 / 120;  // 물리 한 걸음(ms)
   var VMAX = 11;          // 공 최고 속도
 
@@ -70,6 +70,7 @@
       var b = Body.create({ parts: [rod, head], isStatic: true, friction: 0.02, restitution: 0.55, label: "hammer" });
       add(b);
       var m = { k: "hammer", body: b, x: px, y: py, len: len, hr: hr, amp: amp, period: period, ph: rand() * Math.PI * 2, ang: 0 };
+      b.mover = m;
       movers.push(m);
       shapes.push({ k: "pivot", x: px, y: py, big: 1 });
       return m;
@@ -148,9 +149,54 @@
     paddle(70, 290, 2430, 90, 2600);
     portal(336, 2392, 8, 180, 1930, "back");
 
-    // ---- 8. 진자 망치 → 마지막 깔때기 → 결승 ----
-    hammer(180, 2478, 80, 18, 1.0, 1500);
-    seg(8, 2600, 140, 2650); seg(352, 2600, 220, 2650);
+    // ---- 8. 더블 햄머 게이트 (좌우 엇박자 진자 망치) ----
+    hammer(120, 2610, 76, 16, 0.95, 1450);
+    hammer(240, 2750, 76, 16, 0.95, 1650);
+    bumper(36, 2720, 12); bumper(324, 2840, 12);
+
+    // ---- 9. 3연속 스핀 룰렛 존 (4날·3날 풍차) ----
+    seg(8, 2940, 115, 2985); seg(352, 2940, 245, 2985);
+    windmill(180, 3060, 56, 0.048, 4);
+    windmill(96, 3210, 56, -0.055, 3);
+    windmill(264, 3210, 56, 0.055, 3);
+    peg(180, 3250, 7);
+    bumper(28, 3140, 11); bumper(332, 3140, 11);
+
+    // ---- 10. 시소 릴레이 & 슈퍼 점프 캐년 ----
+    seesaw(105, 3410, 126);
+    peg(180, 3460, 6);
+    seesaw(255, 3510, 126);
+    seg(8, 3590, 260, 3665); jump(254, 3652, 1);
+    booster(45, 3600, 215, 3650, 1.25);
+    seg(352, 3720, 100, 3795); jump(106, 3782, -1);
+    booster(315, 3730, 145, 3780, 1.25);
+
+    // ---- 11. 역전 아레나: 왼쪽 패들+대역전 포탈 / 오른쪽 4날 풍차+되돌이 포탈 ----
+    seg(8, 3840, 126, 3882); seg(352, 3840, 234, 3882);
+    add(Bodies.fromVertices(180, 3915, [[{ x: 180, y: 3885 }, { x: 214, y: 3933 }, { x: 146, y: 3933 }]], Object.assign({}, STATIC, { restitution: 0.4 })));
+    shapes.push({ k: "wedge", pts: [[180, 3885], [214, 3933], [146, 3933]] });
+    seg(180, 3933, 180, 4200, 8);
+    bumper(55, 3965, 12); bumper(135, 3995, 12); bumper(95, 4105, 13);
+    paddle(40, 142, 4045, 56, 1900);
+    portal(36, 4155, 11, 180, 4390, "warp");
+    windmill(270, 4025, 54, -0.06, 4);
+    bumper(225, 4145, 12);
+    portal(334, 4135, 9, 180, 3360, "back");
+
+    // ---- 12. 파이널 믹서: 핀볼 + 쌍둥이 무빙 패들 ----
+    seg(8, 4290, 130, 4345); seg(352, 4290, 230, 4345);
+    for (var r3 = 0; r3 < 4; r3++) {
+      var y3 = 4405 + r3 * 38, o3 = r3 % 2 ? 22 : 0;
+      for (var x3 = 42 + o3; x3 <= 318; x3 += 46) if (!nearBump([[90, 4460], [270, 4460], [180, 4550]], x3, y3)) peg(x3, y3, 5);
+    }
+    bumper(90, 4460, 13); bumper(270, 4460, 13); bumper(180, 4550, 15);
+    paddle(55, 295, 4640, 82, 2100);
+    paddle(65, 305, 4725, 82, 1750);
+
+    // ---- 13. 최후의 심판: 빅 진자 망치 → 부스터 깔때기 → 결승 ----
+    hammer(180, 4815, 88, 19, 1.05, 1350);
+    seg(8, 4985, 142, 5065); booster(30, 4995, 125, 5052, 1.3);
+    seg(352, 4985, 218, 5065); booster(330, 4995, 235, 5052, 1.3);
 
     // ---- 공 ----
     var order = opts.order || opts.names.map(function (_, i) { return i; });
@@ -184,7 +230,7 @@
         var ham = a.label === "hammer" || (a.parent && a.parent.label === "hammer") ? a : b.label === "hammer" || (b.parent && b.parent.label === "hammer") ? b : null;
         if (ham && ball && t - (ball.smashed || -9999) > 500) {
           ball.smashed = t;
-          var hm = movers.filter(function (o) { return o.k === "hammer"; })[0];
+          var hm = ham.mover || (ham.parent && ham.parent.mover) || movers.filter(function (o) { return o.k === "hammer"; })[0];
           var sp = Math.abs(hm.body.angularVelocity) * hm.len;
           if (sp > 0.8) {
             var dir = hm.body.angularVelocity > 0 ? -1 : 1; // 망치가 움직이는 쪽으로 날려 보냄
