@@ -608,7 +608,7 @@
     B.s += (nx * push) / trackLen;
     B.u += nu * push;
     var vn = B.vs * nx + B.vu * nu;
-    if (vn < 0) { var j = -vn * 1.18; B.vs += j * nx; B.vu += j * nu; }
+    if (vn < 0) { var j = -vn * 1.06; B.vs += j * nx; B.vu += j * nu; }
     if (kind) noteHit(B, kind);
     return true;
   }
@@ -671,11 +671,11 @@
       if (B.done) continue;
       var f = sampleFrame(B.s);
       // 경사면 중력 가속 + 기본 구름 추진력
-      var slopeAcc = -f.t.y * 28 + 6.5;
+      var slopeAcc = -f.t.y * 30 + 7.6;
       B.vs += slopeAcc * dt;
       B.vs *= Math.pow(0.96, dt); // 공기 저항
-      if (B.vs < 6) B.vs += 14 * dt;
-      if (B.vs > 28) B.vs = 28;
+      if (B.vs < 6) B.vs += 15 * dt;
+      if (B.vs > 32) B.vs = 32;
 
       // 커브 원심력 (코너 바깥쪽으로 밀림)
       B.vu -= f.curv * B.vs * B.vs * 0.13 * dt;
