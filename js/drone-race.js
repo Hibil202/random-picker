@@ -278,6 +278,34 @@
       root.add(arch);
     });
 
+    // 트랙 아래로 깔린 구름바다: 비어 보이던 배경에 깊이감을 준다 (인스턴스 1회 드로우)
+    var CLOUDS = 46, PER = 5;
+    var cloudGeo = new T.IcosahedronGeometry(1, 1);
+    var cloudMat = new T.MeshStandardMaterial({ color: "#ffffff", roughness: 1, metalness: 0, flatShading: true });
+    var cinst = new T.InstancedMesh(cloudGeo, cloudMat, CLOUDS * PER);
+    var mtxC = new T.Matrix4(), qC = new T.Quaternion(), scC = new T.Vector3(), posC = new T.Vector3(), eC = new T.Euler();
+    var kc = 0;
+    for (var ci = 0; ci < CLOUDS; ci++) {
+      var cf = sampleFrame(rand());
+      var side = (rand() - 0.5) * 2;
+      var off = 16 + rand() * 95;
+      var drop = 20 + rand() * 60;
+      var bx = cf.p.x + cf.r.x * side * off + cf.t.x * (rand() - 0.5) * 40;
+      var by = cf.p.y - drop;
+      var bz = cf.p.z + cf.r.z * side * off + cf.t.z * (rand() - 0.5) * 40;
+      for (var pj = 0; pj < PER; pj++) {
+        posC.set(bx + (rand() - 0.5) * 18, by + (rand() - 0.5) * 5, bz + (rand() - 0.5) * 18);
+        scC.set(6 + rand() * 11, 2.6 + rand() * 3.4, 6 + rand() * 11);
+        eC.set(0, rand() * 6.283, 0);
+        qC.setFromEuler(eC);
+        mtxC.compose(posC, qC, scC);
+        cinst.setMatrixAt(kc++, mtxC);
+      }
+    }
+    cinst.instanceMatrix.needsUpdate = true;
+    cinst.frustumCulled = false;
+    root.add(cinst);
+
     scene.add(root);
   }
 
@@ -867,20 +895,20 @@
     }
 
     var curve = curveAhead(focusS, 32);
-    var tight = Math.min(1, curve.a / 0.022);
-    var sideSign = curve.m > 0.002 ? -1 : curve.m < -0.002 ? 1 : 0; // 휘는 쪽(안쪽)의 반대 = 바깥
+    var tight = Math.min(1, curve.a / 0.011);
+    var sideSign = curve.m > 0.0015 ? -1 : curve.m < -0.0015 ? 1 : 0; // 휘는 쪽(안쪽)의 반대 = 바깥
     var idle = phase === "idle";
-    var backDist = idle ? 16 : 15.5 + 5.0 * tight;
-    var height = idle ? 8.6 : 9.8 + 7.5 * tight;
-    var lookAhead = idle ? 20 : 11 + 9 * tight;
-    var sideOut = idle ? 0 : sideSign * (2.2 + 1.6 * tight);
+    var backDist = idle ? 18 : 14.5 + 5.5 * tight;
+    var height = idle ? 10 : 9.2 + 7.5 * tight;
+    var lookAhead = idle ? 16 : 13 + 8 * tight;
+    var sideOut = idle ? 0 : sideSign * (2.4 + 1.8 * tight);
 
     var backS = clamp(focusS - backDist / trackLen, 0, 1);
     var lookS = clamp(focusS + lookAhead / trackLen, 0, 1);
     var bf = sampleFrame(backS), lf = sampleFrame(lookS);
 
     var targetPos = bf.p.clone().addScaledVector(bf.u, height).addScaledVector(bf.r, sideOut + focusU * 0.3);
-    var targetLook = lf.p.clone().addScaledVector(lf.u, 2.1).addScaledVector(lf.r, focusU * 0.45);
+    var targetLook = lf.p.clone().addScaledVector(lf.u, 1.3).addScaledVector(lf.r, focusU * 0.45);
 
     // 시야가 트랙/레일에 가리면 드론을 위로 올려서 내려다본다
     if (!idle) {
@@ -898,9 +926,9 @@
     camera.lookAt(camLook);
     if (DBG) window.__dc = {p: camera.position.toArray(), l: camLook.toArray(), fov: camera.fov, tight: tight, cm: curve.m, ca: curve.a, fs: focusS, H: height, back: backDist, ahead: lookAhead,
       L: trackLen, pitch: Math.atan2(camera.position.y - camLook.y, Math.hypot(camera.position.x - camLook.x, camera.position.z - camLook.z)) * 57.3,
-      ballU: focusU, aspect: cssW / cssH};
+      ballU: focusU, aspect: cssW / cssH, dts: sim.balls.map(function (b) { return [b.s, b.h.toFixed(1), b.vs.toFixed(1)]; }) };
 
-    var wantFov = (idle ? 56 : 60) + (hasFocus ? Math.min(7, focusSpd * 0.3) : 0);
+    var wantFov = (idle ? 55 : 57) + (hasFocus ? Math.min(5, focusSpd * 0.25) : 0);
     camFov += (wantFov - camFov) * Math.min(1, dt * 4);
     if (Math.abs(camera.fov - camFov) > 0.05) { camera.fov = camFov; camera.updateProjectionMatrix(); }
 
@@ -1068,7 +1096,7 @@
     build();
     mode = (el.querySelector('input[name="rmode"]:checked') || {}).value || "first";
     var _m = (location.search.match(/[?&]at=([0-9.]+)/) || [])[1];
-    if (_m) { var _at = +_m; sim.balls.forEach(function (B) { B.s = _at; B.vs = 21; }); sim.started = true; phase = "run"; }
+    if (_m) { var _at = +_m; sim.balls.forEach(function (B) { B.s = _at; B.vs = 21; }); sim.started = true; window.__fr = frames.map(function (f) { return f.curv; }); window.__L = trackLen; }
     phase = "count";
     el.classList.add("racing"); el.classList.remove("finished");
     goBtn.disabled = true; goBtn.textContent = "달리는 중…";
