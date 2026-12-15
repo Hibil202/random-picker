@@ -1095,7 +1095,7 @@
     save(); renderChips();
     build();
     mode = (el.querySelector('input[name="rmode"]:checked') || {}).value || "first";
-    var _m = (location.search.match(/[?&]at=([0-9.]+)/) || [])[1];
+    var _m = (location.search.match(/[?&]at=([0-9.]+)/) || [])[1] || (window.__at ? String(window.__at) : null);
     if (_m) { var _at = +_m; sim.balls.forEach(function (B) { B.s = _at; B.vs = 21; }); sim.started = true; window.__fr = frames.map(function (f) { return f.curv; }); window.__L = trackLen; }
     phase = "count";
     el.classList.add("racing"); el.classList.remove("finished");
