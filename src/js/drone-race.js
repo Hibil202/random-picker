@@ -23,6 +23,7 @@
   function store(v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(KEY) || "null"); localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { return null; } }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function buzz(p) { if (navigator.vibrate) try { navigator.vibrate(p || 30); } catch (e) {} }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
   // ---------------------------------------------------------------- 이름과 색
   var colors = {}, names = [], cols = [];
@@ -98,11 +99,11 @@
   var trackCurve = null, trackLen = 360, frames = [];
   var HW = 5.6; // 트랙 반폭
   var SAMPLES = 900;
-  var START_S = 0.014, FIN_S = 0.978;
+  var START_S = 0.02, FIN_S = 0.978;
   var sim = null, phase = "idle", mode = "first", decided = null, finCount = 0;
   var gateMesh = null, obsMeshes = [], ballMeshes = [];
   var confetti = [], toastTimer = 0, lastToast = 0, rankStr = "", rankAt = 0;
-  var camPos = null, camLook = null, camFov = 58;
+  var camPos = null, camLook = null, camFov = 58, camReady = false;
   var running = false, quietUntil = 0, lastTs = 0, acc = 0;
   var STEP = 1 / 120;
 
@@ -170,6 +171,17 @@
       u: A.u.clone().lerp(B.u, a).normalize(),
       curv: A.curv + (B.curv - A.curv) * a
     };
+  }
+
+  // 앞쪽 구간의 평균 곡률: m = 좌우 방향(+면 오른쪽으로 휨), a = 휘어짐 정도
+  function curveAhead(s, span) {
+    var sum = 0, sumAbs = 0, wsum = 0;
+    for (var d = 2; d <= span; d += 4) {
+      var f = sampleFrame(s + d / trackLen);
+      var w = 1 / (0.4 + d * 0.13);
+      sum += f.curv * w; sumAbs += Math.abs(f.curv) * w; wsum += w;
+    }
+    return { m: sum / (wsum || 1), a: sumAbs / (wsum || 1) };
   }
 
   function canvasTex(w, h, fn) {
@@ -253,18 +265,149 @@
     finPlane.quaternion.setFromRotationMatrix(m4);
     root.add(finPlane);
 
-    // 중간 게이트 아치들 (시각적 속도감)
-    [0.10, 0.22, 0.34, 0.46, 0.58, 0.70, 0.82, 0.92].forEach(function (gs, idx) {
+    // 중간 게이트 아치들 (장애물 사이 빈 구간에만: 시각적 속도감)
+    var archS = [0.078, 0.136, 0.180, 0.226, 0.280, 0.322, 0.368, 0.424, 0.490, 0.532, 0.582, 0.634, 0.686, 0.736, 0.786, 0.828, 0.880, 0.928];
+    var archCols = ["#3182f6", "#7048e8", "#15c47e", "#fe9800", "#f04452", "#18a5a5", "#a234c7"];
+    archS.forEach(function (gs, idx) {
       var gf = sampleFrame(gs);
-      var archCol = ["#3182f6", "#7048e8", "#15c47e", "#fe9800", "#f04452", "#18a5a5", "#a234c7", "#3182f6"][idx];
-      var arch = new T.Mesh(new T.TorusGeometry(HW + 0.3, 0.22, 8, 28, Math.PI), new T.MeshStandardMaterial({ color: archCol, roughness: 0.3 }));
+      var arch = new T.Mesh(new T.TorusGeometry(HW + 0.3, 0.22, 8, 28, Math.PI), new T.MeshStandardMaterial({ color: archCols[idx % archCols.length], roughness: 0.3 }));
       arch.position.copy(gf.p);
       var bm = new T.Matrix4().makeBasis(gf.r, gf.u, gf.t);
       arch.quaternion.setFromRotationMatrix(bm);
       root.add(arch);
     });
 
+    // 트랙 아래로 깔린 구름바다: 비어 보이던 배경에 깊이감을 준다 (인스턴스 1회 드로우)
+    var CLOUDS = 40, PER = 5;
+    var cloudGeo = new T.IcosahedronGeometry(1, 2);
+    var cloudMat = new T.MeshStandardMaterial({ color: "#ffffff", roughness: 1, metalness: 0, emissive: "#eaf2ff", emissiveIntensity: 0.45, flatShading: false });
+    var cinst = new T.InstancedMesh(cloudGeo, cloudMat, CLOUDS * PER);
+    var mtxC = new T.Matrix4(), qC = new T.Quaternion(), scC = new T.Vector3(), posC = new T.Vector3(), eC = new T.Euler();
+    var kc = 0;
+    for (var ci = 0; ci < CLOUDS; ci++) {
+      var cf = sampleFrame(rand());
+      var side = rand() < 0.5 ? -1 : 1;
+      var high = ci % 3 === 0;   // 멀리 높이 뜬 구름: 비어 보이는 하늘도 채운다
+      var off = high ? 95 + rand() * 200 : 34 + rand() * 130;
+      var drop = high ? -(26 + rand() * 85) : 42 + rand() * 70;
+      var bx = cf.p.x + cf.r.x * side * off + cf.t.x * (rand() - 0.5) * 50;
+      var by = cf.p.y - drop;
+      var bz = cf.p.z + cf.r.z * side * off + cf.t.z * (rand() - 0.5) * 50;
+      for (var pj = 0; pj < PER; pj++) {
+        posC.set(bx + (rand() - 0.5) * 22, by + (rand() - 0.5) * 6, bz + (rand() - 0.5) * 22);
+        scC.set(7 + rand() * 12, 3 + rand() * 3.5, 7 + rand() * 12);
+        eC.set(0, rand() * 6.283, 0);
+        qC.setFromEuler(eC);
+        mtxC.compose(posC, qC, scC);
+        cinst.setMatrixAt(kc++, mtxC);
+      }
+    }
+    cinst.instanceMatrix.needsUpdate = true;
+    cinst.frustumCulled = false;
+    root.add(cinst);
+
     scene.add(root);
+  }
+
+  // ---------------------------------------------------------------- 장애물 코스 설계
+  // 순수 물리 장애물만: 진자 해머, 역회전 믹서, 슬라럼 쐐기, 슬라이딩 게이트, 분할 섬,
+  // 핀볼 숲, 물결 둔덕, 점프 램프, 범퍼, 회전 스위퍼, 무빙 블록 (가속 발판 없음)
+  function buildCourse() {
+    var obs = [];
+    var L = trackLen;
+    function bumper(s, u, r) { obs.push({ k: "bumper", s: s, u: u, r: r || 0.7, sMin: s, sMax: s }); }
+    function hammer(s, u, amp, arm, w) { obs.push({ k: "hammer", s: s, u: u, amp: amp, arm: arm, w: w, ph: rand() * 6.283, sMin: s, sMax: s }); }
+    function mixer(s, u, len, w) { obs.push({ k: "mixer", s: s, u: u, len: len, w: w, ph: rand() * 6.283, sMin: s, sMax: s }); }
+    function sweeper(s, u, len, w) { obs.push({ k: "sweeper", s: s, u: u, len: len, w: w, ph: rand() * 6.283, sMin: s, sMax: s }); }
+    function block(s, u, w, amp, spd) { obs.push({ k: "block", s: s, u: u, w: w, amp: amp, spd: spd, ph: rand() * 6.283, sMin: s, sMax: s }); }
+    function wall(s1, u1, s2, u2, ht, th, mi) {
+      // 레일에 닿는 끝은 충돌용으로 1.4 유닛 띄워 막다른 주머니를 없앤다 (그림은 레일까지)
+      var g1 = Math.abs(u1) > HW - 0.2 ? Math.sign(u1) * RR : u1;
+      var g2 = Math.abs(u2) > HW - 0.2 ? Math.sign(u2) * RR : u2;
+      obs.push({ k: "wall", s1: s1, u1: g1, s2: s2, u2: g2, x1: s1 * L, x2: s2 * L, ht: ht || 1.25, th: th || 0.42, mi: !!mi,
+        vx1: s1 * L, vu1: u1, vx2: s2 * L, vu2: u2,
+        sMin: Math.min(s1, s2), sMax: Math.max(s1, s2) });
+    }
+    function gate(s, half, amp, w) { obs.push({ k: "gate", s: s, half: half, amp: amp, w: w, ph: rand() * 6.283, sMin: s, sMax: s }); }
+    function wave(s) { obs.push({ k: "wave", s: s, u: 0, ph: rand() * 6.283, sMin: s, sMax: s }); }
+    function ramp(s, w) { obs.push({ k: "ramp", s: s, u: 0, w: w, sMin: s, sMax: s }); }
+
+    var R = HW - 0.1;      // 벽이 레일에 닿는 끝 (시각용)
+    var RR = HW - 1.4;     // 레일 쪽에 1.4 틈을 남긴 충돌용 끝
+
+    // 1. 워밍업: 부드러운 범퍼 지그재그
+    bumper(0.048, -2.9, 0.72); bumper(0.060, 1.1, 0.85);
+
+    // 2. 슬라럼 쐐기: 벽 끝을 돌아 S자로
+    wall(0.084, -R, 0.094, 0.9); wall(0.102, R, 0.112, -0.9); wall(0.120, -R, 0.130, 0.9);
+
+    // 3. 진자 해머 3개
+    hammer(0.143, -0.6, 0.92, 4.0, 1.5); hammer(0.157, 1.0, 0.95, 4.1, 1.9); hammer(0.170, -0.9, 0.85, 3.9, 2.2);
+
+    // 4. 핀볼 숲
+    [0.188, 0.197, 0.206].forEach(function (s, row) {
+      var us = row === 1 ? [-2.4, 0, 2.4] : [-3.6, -1.2, 1.2, 3.6];
+      us.forEach(function (u) { bumper(s, u, 0.55); });
+    });
+
+    // 5. 중앙 분할 섬: 두 레인으로 갈라졌다 합류 (입구는 둥근 코로 자연스럽게 갈라짐)
+    bumper(0.2405, 0, 0.62);
+    wall(0.2435, 0, 0.2605, 0, 1.15, 0.55, true);
+    bumper(0.2635, 0, 0.62);
+    bumper(0.2535, -3.2, 0.65); bumper(0.2555, 3.2, 0.65);
+
+    // 6. 이중 역회전 믹서
+    mixer(0.290, -2.9, 4.6, 2.6); mixer(0.304, 2.9, 4.6, -2.6);
+
+    // 7. 물결 둔덕 + 점프 램프
+    wave(0.332); wave(0.341); wave(0.350); ramp(0.359, 6.0);
+
+    // 8. 왕복 슬라이딩 게이트 3개
+    gate(0.372, 2.3, 2.6, 3.2); gate(0.398, 2.3, 2.6, 3.5);
+
+    // 9. 슬라럼 쐐기 (반대 방향)
+    wall(0.430, R, 0.439, -1.0); wall(0.446, -R, 0.455, 1.0); wall(0.462, R, 0.471, -1.0); wall(0.478, -R, 0.487, 0.6);
+
+    // 10. 진자 해머 (엇박자 3개)
+    hammer(0.498, 1.6, 0.75, 3.8, 1.7); hammer(0.512, -1.6, 0.75, 3.8, 1.7); hammer(0.526, 0, 0.95, 4.2, 2.4);
+
+    // 11. 좁아지는 핀 복도
+    wall(0.545, -R, 0.575, -R + 0.9, 1.0, 0.45); wall(0.545, R, 0.575, R - 0.9, 1.0, 0.45);
+    bumper(0.552, 0, 0.85); bumper(0.560, -2.2, 0.6); bumper(0.560, 2.2, 0.6); bumper(0.568, 0, 0.85);
+
+    // 12. 스위퍼 + 믹서 콤보
+    sweeper(0.594, 0, 6.4, 2.4); mixer(0.610, -2.7, 4.2, 2.8); mixer(0.620, 2.7, 4.2, -2.8);
+
+    // 13. 연속 점프 구간
+    ramp(0.644, 6.0); wave(0.656); ramp(0.668, 5.4);
+
+    // 14. 게이트 + 무빙 블록
+    gate(0.690, 2.3, 2.6, 3.3); block(0.712, 0, 2.6, 3.2, 1.9); gate(0.730, 2.3, 2.6, 3.0);
+
+    // 15. 두 번째 분할 섬 (레인 안에 핀)
+    bumper(0.7495, 0, 0.62);
+    wall(0.7525, 0, 0.7695, 0, 1.15, 0.55, true);
+    bumper(0.7725, 0, 0.62);
+    bumper(0.760, -3.0, 0.55); bumper(0.760, 3.0, 0.55);
+
+    // 16. 해머 게이트
+    hammer(0.793, 0, 1.0, 4.3, 1.4); bumper(0.806, -3.4, 0.7); bumper(0.806, 3.4, 0.7); hammer(0.816, 0, 0.9, 4.2, 2.0);
+
+    // 17. 믹서 + 쐐기 + 믹서
+    mixer(0.838, -2.6, 4.2, 3.0); wall(0.850, -R, 0.859, 0.2); mixer(0.868, 2.6, 4.2, -3.0);
+
+    // 18. 핀볼 숲 2
+    [0.893, 0.902, 0.911].forEach(function (s, row) {
+      var us = row === 1 ? [-2.4, 2.4] : [-4.0, -0.6, 3.4];
+      us.forEach(function (u) { bumper(s, u, 0.52); });
+    });
+    bumper(0.919, 0, 0.8);
+
+    // 19. 결승 직전 해머 게이트
+    hammer(0.937, 0.8, 0.9, 4.2, 2.0); hammer(0.948, -0.8, 0.9, 4.2, 2.0);
+    wave(0.958); bumper(0.965, 0, 0.75);
+
+    return obs;
   }
 
   function createSim() {
@@ -276,103 +419,148 @@
     order.forEach(function (who, k) {
       var colIdx = k % colsN, rowIdx = Math.floor(k / colsN);
       var u = -HW * 0.7 + (colIdx + 0.5) * ((HW * 1.4) / colsN) + (rand() - 0.5) * 0.2;
-      var s = START_S - rowIdx * 0.0055 - rand() * 0.001;
-      balls.push({ who: who, name: names[who], col: cols[who], s: s, u: u, h: 0, vs: 0, vu: 0, vh: 0, R: R, done: false, place: 0, time: 0, spin: 0, spinAxis: 0 });
+      var s = START_S - rowIdx * 0.005 - rand() * 0.001;
+      balls.push({ who: who, name: names[who], col: cols[who], s: s, u: u, h: 0, vs: 0, vu: 0, vh: 0, R: R, done: false, place: 0, time: 0,
+        progS: s, progT: 0, slowT: 0, hitT: {} });
     });
 
-    // 장애물 배치 (2배 길이 코스 전체에 걸쳐 고르게 배치)
-    var obs = [
-      { k: "bumper", s: 0.05, u: -1.8, r: 0.75 }, { k: "bumper", s: 0.06, u: 1.9, r: 0.75 },
-      { k: "sweeper", s: 0.08, u: 0, len: 6.2, w: 2.3, ph: rand() * 6.28 },
-      { k: "boost", s: 0.095, u: -1.6, len: 0.015, w: 2.5 },
-      { k: "block", s: 0.115, u: 0, w: 2.6, amp: 3.2, spd: 2.1, ph: rand() * 6.28 },
-      { k: "bumper", s: 0.14, u: 0, r: 0.85 }, { k: "bumper", s: 0.15, u: -2.6, r: 0.65 }, { k: "bumper", s: 0.15, u: 2.6, r: 0.65 },
-      { k: "jump", s: 0.17, u: 0, w: 4.4 },
-      { k: "boost", s: 0.19, u: 1.8, len: 0.015, w: 2.5 },
-      { k: "sweeper", s: 0.21, u: -1.0, len: 5.5, w: -2.5, ph: rand() * 6.28 },
-      { k: "block", s: 0.24, u: 0, w: 2.8, amp: 3.3, spd: 2.3, ph: rand() * 6.28 },
-      { k: "bumper", s: 0.265, u: -2.0, r: 0.75 }, { k: "bumper", s: 0.275, u: 1.8, r: 0.75 },
-      { k: "jump", s: 0.295, u: 0, w: 4.6 },
-      { k: "boost", s: 0.315, u: -1.5, len: 0.016, w: 2.6 },
-      { k: "sweeper", s: 0.335, u: 0.9, len: 5.6, w: 2.7, ph: rand() * 6.28 },
-      { k: "block", s: 0.365, u: 0, w: 2.7, amp: 3.2, spd: 2.5, ph: rand() * 6.28 },
-      { k: "bumper", s: 0.39, u: 0, r: 0.85 }, { k: "bumper", s: 0.40, u: -2.5, r: 0.7 }, { k: "bumper", s: 0.40, u: 2.5, r: 0.7 },
-      { k: "jump", s: 0.425, u: 0, w: 4.4 },
-      { k: "boost", s: 0.445, u: 1.6, len: 0.015, w: 2.6 },
-      { k: "sweeper", s: 0.47, u: 0, len: 6.4, w: -2.8, ph: rand() * 6.28 },
-      { k: "block", s: 0.50, u: 0, w: 2.8, amp: 3.2, spd: 2.6, ph: rand() * 6.28 },
-      { k: "bumper", s: 0.525, u: -1.8, r: 0.75 }, { k: "bumper", s: 0.535, u: 1.9, r: 0.75 },
-      { k: "boost", s: 0.56, u: 0, len: 0.016, w: 3.0 },
-      { k: "sweeper", s: 0.59, u: -0.9, len: 5.8, w: 2.9, ph: rand() * 6.28 },
-      { k: "jump", s: 0.615, u: 0, w: 4.5 },
-      { k: "block", s: 0.645, u: 0, w: 2.7, amp: 3.3, spd: 2.7, ph: rand() * 6.28 },
-      { k: "bumper", s: 0.67, u: 0, r: 0.85 }, { k: "bumper", s: 0.68, u: -2.6, r: 0.7 }, { k: "bumper", s: 0.68, u: 2.6, r: 0.7 },
-      { k: "boost", s: 0.705, u: -1.6, len: 0.015, w: 2.6 },
-      { k: "sweeper", s: 0.73, u: 0.8, len: 6.0, w: -3.0, ph: rand() * 6.28 },
-      { k: "jump", s: 0.76, u: 0, w: 4.5 },
-      { k: "block", s: 0.79, u: 0, w: 2.8, amp: 3.3, spd: 2.8, ph: rand() * 6.28 },
-      { k: "bumper", s: 0.815, u: -1.9, r: 0.75 }, { k: "bumper", s: 0.825, u: 1.9, r: 0.75 },
-      { k: "sweeper", s: 0.85, u: 0, len: 6.4, w: 3.1, ph: rand() * 6.28 },
-      { k: "boost", s: 0.875, u: 1.5, len: 0.016, w: 2.8 },
-      { k: "jump", s: 0.90, u: 0, w: 4.6 },
-      { k: "block", s: 0.925, u: 0, w: 2.6, amp: 3.3, spd: 3.0, ph: rand() * 6.28 },
-      { k: "sweeper", s: 0.945, u: 0, len: 6.2, w: -3.2, ph: rand() * 6.28 },
-      { k: "boost", s: 0.96, u: 0, len: 0.015, w: 3.6 }
-    ];
-
-    return { balls: balls, obs: obs, finished: [], started: false, t: 0, hits: [] };
+    return { balls: balls, obs: buildCourse(), finished: [], started: false, t: 0, hits: [] };
   }
+
+  // ---------------------------------------------------------------- 장애물 메쉬
+  var MAT = {};
+  function mats() {
+    var T = THREE;
+    if (MAT.ready) return MAT;
+    MAT.hammerHead = new T.MeshPhysicalMaterial({ color: "#f04452", roughness: 0.25, clearcoat: 0.9 });
+    MAT.hammerArm = new T.MeshStandardMaterial({ color: "#8b95a1", metalness: 0.7, roughness: 0.35 });
+    MAT.hub = new T.MeshStandardMaterial({ color: "#4e5968", metalness: 0.7, roughness: 0.3 });
+    MAT.barA = new T.MeshPhysicalMaterial({ color: "#7048e8", roughness: 0.25, clearcoat: 0.8 });
+    MAT.barB = new T.MeshPhysicalMaterial({ color: "#15c47e", roughness: 0.25, clearcoat: 0.8 });
+    MAT.bumper = new T.MeshPhysicalMaterial({ color: "#ff5c8d", roughness: 0.25, clearcoat: 1 });
+    MAT.wall = new T.MeshPhysicalMaterial({ color: "#ffb020", roughness: 0.35, clearcoat: 0.5 });
+    MAT.island = new T.MeshPhysicalMaterial({ color: "#4dabf7", roughness: 0.3, clearcoat: 0.6 });
+    MAT.block = new T.MeshPhysicalMaterial({ color: "#fe9800", roughness: 0.3, clearcoat: 0.7 });
+    MAT.ramp = new T.MeshPhysicalMaterial({ color: "#ff9500", roughness: 0.35, clearcoat: 0.6 });
+    MAT.wave = new T.MeshPhysicalMaterial({ color: "#74c0fc", roughness: 0.35, clearcoat: 0.5 });
+    MAT.gate = new T.MeshPhysicalMaterial({
+      map: canvasTex(64, 64, function (g, w, h) {
+        g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h);
+        g.fillStyle = "#f04452";
+        for (var i = -2; i < 4; i++) { g.save(); g.translate(i * 20, 0); g.rotate(-0.5); g.fillRect(0, -20, 10, 110); g.restore(); }
+      }), roughness: 0.35, clearcoat: 0.5
+    });
+    MAT.ready = true;
+    return MAT;
+  }
+
+  function basis(f, x, y) {
+    var z = new THREE.Vector3().crossVectors(x, y).normalize();
+    return new THREE.Matrix4().makeBasis(x, y, z);
+  }  // eslint-disable-line no-unused-vars
 
   function rebuildMeshes() {
     if (!THREE || !scene || !sim) return;
-    var T = THREE;
+    var T = THREE, M = mats();
     obsMeshes.forEach(function (o) { scene.remove(o.mesh); });
     ballMeshes.forEach(function (o) { scene.remove(o.mesh); });
     obsMeshes = []; ballMeshes = [];
 
-    // 장애물 3D 메쉬 생성
     sim.obs.forEach(function (o) {
-      var f = sampleFrame(o.s);
-      var bm = new T.Matrix4().makeBasis(f.r, f.u, f.t);
-      var mesh;
+      var f = sampleFrame(o.s != null ? o.s : (o.s1 + o.s2) / 2);
+      var mesh = null, extra = null;
+
       if (o.k === "bumper") {
-        mesh = new T.Mesh(new T.CylinderGeometry(o.r, o.r, 1.5, 24),
-          new T.MeshPhysicalMaterial({ color: "#ff5c8d", roughness: 0.25, clearcoat: 1 }));
+        mesh = new T.Mesh(new T.CylinderGeometry(o.r, o.r * 1.02, 1.5, o.r < 0.6 ? 14 : 24), M.bumper);
         mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, 0.75);
-        mesh.quaternion.setFromRotationMatrix(bm);
+        mesh.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(f.r, f.u, f.t));
         mesh.castShadow = true;
-      } else if (o.k === "sweeper") {
-        var g = new T.Group();
-        var hub = new T.Mesh(new T.CylinderGeometry(0.45, 0.45, 1.8, 16), new T.MeshStandardMaterial({ color: "#4e5968", metalness: 0.7, roughness: 0.3 }));
-        var bar = new T.Mesh(new T.BoxGeometry(o.len, 0.55, 0.55), new T.MeshPhysicalMaterial({ color: "#7048e8", roughness: 0.25, clearcoat: 0.8 }));
-        bar.position.y = 0.45;
-        g.add(hub, bar);
-        g.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, 0.45);
-        g.quaternion.setFromRotationMatrix(bm);
-        mesh = g;
+
+      } else if (o.k === "hammer") {
+        var pivotY = o.arm + 1.4;
+        mesh = new T.Group();
+        var arm = new T.Mesh(new T.CylinderGeometry(0.11, 0.11, o.arm, 10), M.hammerArm);
+        arm.position.y = -o.arm / 2;
+        var head = new T.Mesh(new T.CylinderGeometry(0.8, 0.8, 1.25, 20), M.hammerHead);
+        head.rotation.z = Math.PI / 2;
+        head.position.y = -o.arm;
+        var cap = new T.Mesh(new T.CylinderGeometry(0.62, 0.62, 0.16, 16), M.hub);
+        cap.rotation.z = Math.PI / 2; cap.position.set(0.66, -o.arm, 0);
+        var cap2 = cap.clone(); cap2.position.x = -0.66;
+        var mount = new T.Mesh(new T.BoxGeometry(0.5, 0.5, 1.6), M.hub);
+        mount.position.y = 0.1;
+        mesh.add(arm, head, cap, cap2, mount);
+        mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, pivotY);
+        mesh.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(f.r, f.u, f.t));
+        extra = { baseQ: mesh.quaternion.clone(), pivotY: pivotY };
+
+      } else if (o.k === "mixer" || o.k === "sweeper") {
+        mesh = new T.Group();
+        var hub = new T.Mesh(new T.CylinderGeometry(o.k === "mixer" ? 0.42 : 0.5, o.k === "mixer" ? 0.42 : 0.5, 1.9, 16), M.hub);
+        var bar = new T.Mesh(new T.BoxGeometry(o.len, 0.45, 0.5), o.k === "mixer" ? (o.w > 0 ? M.barA : M.barB) : M.barA);
+        bar.position.y = 0.5;
+        var tipA = new T.Mesh(new T.BoxGeometry(0.5, 0.62, 0.66), M.block);
+        tipA.position.set(o.len / 2 - 0.2, 0.5, 0);
+        var tipB = tipA.clone(); tipB.position.x = -(o.len / 2 - 0.2);
+        mesh.add(hub, bar, tipA, tipB);
+        mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, 0.35);
+        mesh.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(f.r, f.u, f.t));
+        extra = { baseQ: mesh.quaternion.clone() };
+
       } else if (o.k === "block") {
-        mesh = new T.Mesh(new T.BoxGeometry(o.w, 1.1, 1.2), new T.MeshPhysicalMaterial({ color: "#fe9800", roughness: 0.3, clearcoat: 0.7 }));
+        mesh = new T.Mesh(new T.BoxGeometry(o.w, 1.1, 1.2), M.block);
         mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, 0.55);
-        mesh.quaternion.setFromRotationMatrix(bm);
+        mesh.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(f.r, f.u, f.t));
         mesh.castShadow = true;
-      } else if (o.k === "boost") {
-        var tex = canvasTex(128, 128, function (g, w, h) {
-          g.fillStyle = "rgba(21,196,126,0.22)"; g.fillRect(0, 0, w, h);
-          g.strokeStyle = "#15c47e"; g.lineWidth = 14; g.lineCap = "round";
-          [34, 78].forEach(function (y) { g.beginPath(); g.moveTo(24, y + 26); g.lineTo(64, y); g.lineTo(104, y + 26); g.stroke(); });
-        });
-        mesh = new T.Mesh(new T.PlaneGeometry(o.w, o.len * trackLen), new T.MeshBasicMaterial({ map: tex, transparent: true, side: T.DoubleSide }));
-        mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, 0.08);
-        var pm = new T.Matrix4().makeBasis(f.r, f.t, f.u);
-        mesh.quaternion.setFromRotationMatrix(pm);
-      } else if (o.k === "jump") {
-        mesh = new T.Mesh(new T.BoxGeometry(o.w, 0.45, 2.2), new T.MeshPhysicalMaterial({ color: "#ff9500", roughness: 0.35, clearcoat: 0.6 }));
-        mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, 0.25);
-        mesh.quaternion.setFromRotationMatrix(bm);
-        mesh.rotateX(-0.28);
+        extra = { f: f };
+
+      } else if (o.k === "gate") {
+        mesh = new T.Group();
+        var g1 = new T.Mesh(new T.BoxGeometry(1, 1.15, 0.42), M.gate);
+        var g2 = new T.Mesh(new T.BoxGeometry(1, 1.15, 0.42), M.gate);
+        mesh.add(g1, g2);
+        mesh.position.copy(f.p);
+        mesh.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(f.r, f.u, f.t));
+        extra = { f: f, bars: [g1, g2] };
+
+      } else if (o.k === "wave") {
+        var geo = new T.CylinderGeometry(0.62, 0.62, HW * 2, 18, 1, false, 0, Math.PI * 2);
+        mesh = new T.Mesh(geo, M.wave);
+        mesh.position.copy(f.p).addScaledVector(f.u, 0.12);
+        // 원기둥 축(Y)을 트랙 가로(r) 방향으로
+        mesh.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(f.t, f.r, f.u.clone().multiplyScalar(-1)));
+        extra = { baseY: 0.12 };
+
+      } else if (o.k === "ramp") {
+        mesh = new T.Mesh(new T.BoxGeometry(o.w, 0.42, 2.6), M.ramp);
+        mesh.position.copy(f.p).addScaledVector(f.u, 0.22);
+        mesh.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(f.r, f.u, f.t));
+        mesh.rotateX(-0.3);
+
+      } else if (o.k === "wall") {
+        // 곡선을 따라가도록 잘게 나눠서 벽 메쉬 생성
+        var len = Math.hypot(o.vx2 - o.vx1, o.vu2 - o.vu1);
+        var nChunks = Math.max(1, Math.ceil(len / 7));
+        var mat = o.mi ? M.island : M.wall;
+        for (var ci = 0; ci < nChunks; ci++) {
+          var t0 = ci / nChunks, t1 = (ci + 1) / nChunks;
+          var xa = o.vx1 + (o.vx2 - o.vx1) * t0, ua = o.vu1 + (o.vu2 - o.vu1) * t0;
+          var xb = o.vx1 + (o.vx2 - o.vx1) * t1, ub = o.vu1 + (o.vu2 - o.vu1) * t1;
+          var sm = (xa + xb) / 2 / trackLen, um = (ua + ub) / 2;
+          var wf = sampleFrame(sm);
+          var dir = new T.Vector3().addScaledVector(wf.t, xb - xa).addScaledVector(wf.r, ub - ua).normalize();
+          var wm = new T.Mesh(new T.BoxGeometry(len / nChunks * 1.02, o.ht, o.th), mat);
+          wm.position.copy(wf.p).addScaledVector(wf.u, o.ht / 2).addScaledVector(wf.r, um);
+          wm.quaternion.setFromRotationMatrix(basis(wf, dir, wf.u));
+          wm.castShadow = true;
+          scene.add(wm);
+          obsMeshes.push({ o: o, mesh: wm });
+        }
+        return;
       }
+
       scene.add(mesh);
-      obsMeshes.push({ o: o, mesh: mesh, f: f, baseQ: mesh.quaternion.clone() });
+      obsMeshes.push({ o: o, mesh: mesh, extra: extra });
     });
 
     // 구슬 메쉬 생성
@@ -394,14 +582,86 @@
     });
   }
 
+  // ---------------------------------------------------------------- 충돌 도우미
+  function noteHit(B, kind) {
+    var now = sim.t, k = B.hitT || (B.hitT = {});
+    if (now - (k[kind] || -9) < 1.0) return;
+    k[kind] = now;
+    if (sim.hits.length < 4) sim.hits.push({ k: kind, who: B.who });
+  }
+
+  function collideSeg(B, x1, u1, x2, u2, th, kind) {
+    var px = B.s * trackLen, pu = B.u;
+    var ex = x2 - x1, eu = u2 - u1, L2 = ex * ex + eu * eu;
+    if (L2 < 1e-6) return false;
+    var t = ((px - x1) * ex + (pu - u1) * eu) / L2;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    var cx = x1 + ex * t, cu = u1 + eu * t;
+    var dx = px - cx, du = pu - cu;
+    var dist = Math.sqrt(dx * dx + du * du);
+    var minD = B.R + th * 0.5;
+    if (dist > minD) return false;
+    var nx, nu;
+    if (dist < 1e-4) { var nl = Math.sqrt(L2); nx = -eu / nl; nu = ex / nl; dist = 0; }
+    else { nx = dx / dist; nu = du / dist; }
+    var push = minD - dist;
+    B.s += (nx * push) / trackLen;
+    B.u += nu * push;
+    var vn = B.vs * nx + B.vu * nu;
+    if (vn < 0) { var j = -vn * 1.18; B.vs += j * nx; B.vu += j * nu; }
+    if (kind) noteHit(B, kind);
+    return true;
+  }
+
+  // 회전 날개: hub 중심, dir 방향 막대, w = 각속도(rad/s)
+  function collideBar(B, hx, hu, dirX, dirU, len, w) {
+    var t = (B.s * trackLen - hx) * dirX + (B.u - hu) * dirU;
+    var half = len * 0.5;
+    if (t > half) t = half; else if (t < -half) t = -half;
+    var cx = hx + dirX * t, cu = hu + dirU * t;
+    var dx = B.s * trackLen - cx, du = B.u - cu;
+    var dist = Math.sqrt(dx * dx + du * du);
+    var minD = B.R + 0.32;
+    if (dist > minD) return false;
+    var nx, nu;
+    if (dist < 1e-4) { nx = -dirU; nu = dirX; dist = 0; } else { nx = dx / dist; nu = du / dist; }
+    var push = minD - dist;
+    B.s += (nx * push) / trackLen;
+    B.u += nu * push;
+    var vn = B.vs * nx + B.vu * nu;
+    if (vn < 0) { var j = -vn * 1.12; B.vs += j * nx; B.vu += j * nu; }
+    var rad = Math.abs(t);
+    var tvx = -dirU * w * rad, tvu = dirX * w * rad;
+    B.vs += clamp(tvx * 0.16, -4, 4);
+    B.vu += clamp(tvu * 0.3, -8, 8);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- 물리
   function stepSim(dt) {
     sim.t += dt;
-    var t = sim.t;
-    // 장애물 업데이트
-    sim.obs.forEach(function (o) {
-      if (o.k === "block") o.curU = Math.sin(t * o.spd + o.ph) * o.amp;
-      else if (o.k === "sweeper") o.ang = t * o.w + o.ph;
-    });
+    var t = sim.t, L = trackLen;
+
+    // 움직이는 장애물 상태
+    for (var oi = 0; oi < sim.obs.length; oi++) {
+      var o = sim.obs[oi];
+      if (o.k === "hammer") {
+        var ph = t * o.w + o.ph;
+        o.ang = Math.sin(ph) * 0.92;
+        o.hu = o.u + o.arm * Math.sin(o.ang);
+        o.hw = o.arm * Math.cos(o.ang) * 0.92 * o.w * Math.cos(ph);
+        o.headBottom = (o.arm + 1.4) - o.arm * Math.cos(o.ang) - 0.8;
+      } else if (o.k === "mixer" || o.k === "sweeper") {
+        o.ang = t * o.w + o.ph;
+        o.dirX = -Math.sin(o.ang); o.dirU = Math.cos(o.ang);
+      } else if (o.k === "block") {
+        o.curU = Math.sin(t * o.spd + o.ph) * o.amp;
+      } else if (o.k === "gate") {
+        o.g = clamp(o.amp * Math.sin(t * o.w + o.ph), -HW + o.half + 0.1, HW - o.half - 0.1);
+      } else if (o.k === "wave") {
+        o.bob = Math.sin(t * 2.4 + o.ph) * 0.1;
+      }
+    }
 
     if (!sim.started) return;
 
@@ -411,15 +671,16 @@
       if (B.done) continue;
       var f = sampleFrame(B.s);
       // 경사면 중력 가속 + 기본 구름 추진력
-      var slopeAcc = -f.t.y * 28 + 3.8;
+      var slopeAcc = -f.t.y * 28 + 6.5;
       B.vs += slopeAcc * dt;
-      B.vs *= Math.pow(0.96, dt * 60 / 60); // 공기 저항
-      if (B.vs < 4.5) B.vs += 9 * dt;
-      if (B.vs > 24) B.vs = 24;
+      B.vs *= Math.pow(0.96, dt); // 공기 저항
+      if (B.vs < 6) B.vs += 14 * dt;
+      if (B.vs > 28) B.vs = 28;
 
-      // 커브 원심력
-      B.vu += f.curv * B.vs * B.vs * 0.18 * dt;
-      B.vu *= Math.pow(0.92, dt * 60 / 60);
+      // 커브 원심력 (코너 바깥쪽으로 밀림)
+      B.vu -= f.curv * B.vs * B.vs * 0.13 * dt;
+      B.vu *= Math.pow(0.92, dt);
+      if (B.vu > 13) B.vu = 13; else if (B.vu < -13) B.vu = -13;
 
       // 수직(점프) 중력
       if (B.h > 0 || B.vh !== 0) {
@@ -428,62 +689,92 @@
         if (B.h <= 0) { B.h = 0; B.vh = B.vh < -2 ? -B.vh * 0.25 : 0; }
       }
 
-      B.s += (B.vs * dt) / trackLen;
+      B.s += (B.vs * dt) / L;
       B.u += B.vu * dt;
 
       // 사이드 레일 바운스
       var lim = HW - B.R;
-      if (B.u < -lim) { B.u = -lim; B.vu = Math.abs(B.vu) * 0.65 + 0.6; }
-      if (B.u > lim) { B.u = lim; B.vu = -Math.abs(B.vu) * 0.65 - 0.6; }
+      if (B.u < -lim) { B.u = -lim; B.vu = Math.abs(B.vu) * 0.6 + 0.5; }
+      if (B.u > lim) { B.u = lim; B.vu = -Math.abs(B.vu) * 0.6 - 0.5; }
 
       // 장애물 충돌
-      for (var oi = 0; oi < sim.obs.length; oi++) {
-        var o = sim.obs[oi];
-        var ds = (B.s - o.s) * trackLen;
-        if (Math.abs(ds) > 4.2) continue;
-        if (o.k === "bumper" && B.h < 1.5) {
-          var du = B.u - o.u, dist = Math.hypot(ds, du);
-          var minD = B.R + o.r;
+      var sNow = B.s;
+      for (var k2 = 0; k2 < sim.obs.length; k2++) {
+        var ob = sim.obs[k2];
+        if (sNow < ob.sMin - 0.007 || sNow > ob.sMax + 0.007) continue;
+        var ds = (sNow - ob.s) * L;
+
+        if (ob.k === "bumper") {
+          if (B.h > 1.6) continue;
+          var du = B.u - ob.u, dist = Math.sqrt(ds * ds + du * du), minD = B.R + ob.r;
           if (dist < minD && dist > 1e-4) {
             var nx = ds / dist, nu = du / dist;
-            B.s += nx * (minD - dist) / trackLen;
+            B.s += nx * (minD - dist) / L;
             B.u += nu * (minD - dist);
-            B.vs = Math.max(3, B.vs + nx * 6);
-            B.vu += nu * 8;
+            B.vs = Math.max(3, B.vs + nx * 5);
+            B.vu += nu * 7;
+            noteHit(B, "bumper");
           }
-        } else if (o.k === "block" && B.h < 1.2) {
-          var du2 = B.u - o.curU;
-          if (Math.abs(ds) < 0.6 + B.R && Math.abs(du2) < o.w / 2 + B.R) {
-            if (ds < 0) { B.s = o.s - (0.6 + B.R) / trackLen; B.vs = Math.max(2, B.vs * 0.45); }
-            else { B.s = o.s + (0.6 + B.R) / trackLen; }
+        } else if (ob.k === "block") {
+          if (B.h > 1.2) continue;
+          var du2 = B.u - ob.curU;
+          if (Math.abs(ds) < 0.6 + B.R && Math.abs(du2) < ob.w / 2 + B.R) {
+            if (ds < 0) { B.s = ob.s - (0.6 + B.R) / L; B.vs = Math.max(2, B.vs * 0.45); }
+            else { B.s = ob.s + (0.6 + B.R) / L; }
             B.vu += (du2 >= 0 ? 1 : -1) * 5.5;
+            noteHit(B, "block");
           }
-        } else if (o.k === "sweeper" && B.h < 1.1) {
-          var du3 = B.u - o.u;
-          var cosA = Math.cos(o.ang), sinA = Math.sin(o.ang);
-          var localAlong = du3 * cosA + ds * sinA;
-          var localPerp = -du3 * sinA + ds * cosA;
-          if (Math.abs(localAlong) < o.len / 2 + B.R && Math.abs(localPerp) < 0.35 + B.R) {
-            var pushSign = localPerp >= 0 ? 1 : -1;
-            B.vu += (-sinA * o.w * 1.4 + pushSign * 4);
-            B.vs = Math.max(3, B.vs + cosA * o.w * 0.6);
-            B.s += (cosA * pushSign * 0.25) / trackLen;
-            if (!B.lastSw || t - B.lastSw > 0.8) { B.lastSw = t; sim.hits.push({ k: "sweep", who: B.who }); }
+        } else if (ob.k === "hammer") {
+          if (B.h + B.R * 1.1 < ob.headBottom) continue;
+          var dh = B.u - ob.hu, distH = Math.sqrt(ds * ds + dh * dh), minH = B.R + 0.85;
+          if (distH < minH && distH > 1e-4) {
+            var nhx = ds / distH, nhu = dh / distH;
+            B.s += nhx * (minH - distH) / L;
+            B.u += nhu * (minH - distH);
+            B.vu += clamp(ob.hw * 0.8, -9, 9) + nhu * 5;
+            B.vs = Math.max(4, B.vs + nhx * 2);
+            noteHit(B, "hammer");
           }
-        } else if (o.k === "boost" && B.h < 0.6) {
-          if (B.s >= o.s - o.len / 2 && B.s <= o.s + o.len / 2 && Math.abs(B.u - o.u) < o.w / 2) {
-            B.vs = Math.min(25, B.vs + 24 * dt);
+        } else if (ob.k === "mixer" || ob.k === "sweeper") {
+          if (B.h > 1.3) continue;
+          if (collideBar(B, ob.s * L, ob.u, ob.dirX, ob.dirU, ob.len, ob.w)) noteHit(B, "bar");
+        } else if (ob.k === "gate") {
+          if (B.h > 1.4) continue;
+          var gl = ob.g - ob.half, gr = ob.g + ob.half;
+          if (collideSeg(B, ob.s * L, -HW, ob.s * L, gl, 0.42, "gate")) continue;
+          collideSeg(B, ob.s * L, gr, ob.s * L, HW, 0.42, "gate");
+        } else if (ob.k === "wall") {
+          if (B.h > ob.ht) continue;
+          if (collideSeg(B, ob.x1, ob.u1, ob.x2, ob.u2, ob.th, "wall")) continue;
+        } else if (ob.k === "wave") {
+          if (Math.abs(ds) < 1.0 && B.h < 0.45) {
+            if (!B.lastWave || t - B.lastWave > 0.5) {
+              B.lastWave = t;
+              B.vh = 5.4 + rand() * 1.6;
+              B.vu += (rand() - 0.5) * 4.5;
+              noteHit(B, "wave");
+            }
           }
-        } else if (o.k === "jump" && B.h < 0.5) {
-          if (Math.abs(ds) < 1.1 && Math.abs(B.u - o.u) < o.w / 2) {
-            if (!B.lastJump || t - B.lastJump > 0.8) {
+        } else if (ob.k === "ramp") {
+          if (Math.abs(ds) < 1.1 && Math.abs(B.u - ob.u) < ob.w / 2 && B.h < 0.5) {
+            if (!B.lastJump || t - B.lastJump > 0.9) {
               B.lastJump = t;
-              B.vh = 7.8 + rand() * 1.6;
-              B.vs = Math.min(24, B.vs + 3.5);
-              sim.hits.push({ k: "jump", who: B.who });
+              B.vh = 8.2 + rand() * 1.4;
+              noteHit(B, "jump");
             }
           }
         }
+      }
+
+      // 정체 탈출: 오래 한 자리에 있으면 옆으로 튕겨 다시 굴러가게
+      B.progT += dt;
+      if (B.progT > 1.1) {
+        if (B.s - B.progS < 1.6 / L) {
+          // 벽·레일 사이에 끼면 앞으로 밀면서 옆으로도 흔들어 빼낸다
+          B.vs = Math.max(B.vs, 12);
+          B.vu = (rand() - 0.5) * 11;
+        }
+        B.progS = B.s; B.progT = 0;
       }
 
       if (B.s >= FIN_S) {
@@ -493,24 +784,25 @@
     }
 
     // 공끼리 충돌
-    for (var i = 0; i < balls.length; i++) {
-      var A = balls[i]; if (A.done) continue;
-      for (var j = i + 1; j < balls.length; j++) {
-        var C = balls[j]; if (C.done) continue;
-        var ds = (A.s - C.s) * trackLen;
-        if (Math.abs(ds) > A.R * 2.2) continue;
-        var du = A.u - C.u, dh = A.h - C.h;
-        var dist = Math.hypot(ds, du, dh), minD = A.R + C.R;
-        if (dist < minD && dist > 1e-4) {
-          var nx = ds / dist, nu = du / dist, ov = (minD - dist) * 0.5;
-          A.s += nx * ov / trackLen; C.s -= nx * ov / trackLen;
-          A.u += nu * ov; C.u -= nu * ov;
+    for (var a = 0; a < balls.length; a++) {
+      var A = balls[a]; if (A.done) continue;
+      for (var b = a + 1; b < balls.length; b++) {
+        var C = balls[b]; if (C.done) continue;
+        var ds2 = (A.s - C.s) * L;
+        if (Math.abs(ds2) > A.R * 2.2) continue;
+        var du3 = A.u, dh = A.h - C.h;
+        du3 = A.u - C.u;
+        var dist2 = Math.sqrt(ds2 * ds2 + du3 * du3 + dh * dh), minD2 = A.R + C.R;
+        if (dist2 < minD2 && dist2 > 1e-4) {
+          var nx2 = ds2 / dist2, nu2 = du3 / dist2, ov = (minD2 - dist2) * 0.5;
+          A.s += nx2 * ov / L; C.s -= nx2 * ov / L;
+          A.u += nu2 * ov; C.u -= nu2 * ov;
           var rvs = A.vs - C.vs, rvu = A.vu - C.vu;
-          var rel = rvs * nx + rvu * nu;
+          var rel = rvs * nx2 + rvu * nu2;
           if (rel < 0) {
             var imp = -rel * 0.85;
-            A.vs += imp * nx; C.vs -= imp * nx;
-            A.vu += imp * nu; C.vu -= imp * nu;
+            A.vs += imp * nx2; C.vs -= imp * nx2;
+            A.vu += imp * nu2; C.vu -= imp * nu2;
           }
         }
       }
@@ -522,8 +814,30 @@
     return sim.finished.concat(live.map(function (B) { return B.who; }));
   }
 
+  // ---------------------------------------------------------------- 카메라: 코너에서도 트랙과 장애물이 한눈에
+  // 카메라와 목표 사이가 트랙/레일에 가려지는지 검사 (가까운 구간만 훑어서 저비용)
+  function rayBlocked(a, b, sFrom, sTo) {
+    var i0 = Math.max(0, Math.floor((sFrom - 0.014) * SAMPLES));
+    var i1 = Math.min(SAMPLES, Math.ceil((sTo + 0.014) * SAMPLES));
+    for (var t = 0.16; t <= 0.84; t += 0.0425) {
+      var px = a.x + (b.x - a.x) * t, py = a.y + (b.y - a.y) * t, pz = a.z + (b.z - a.z) * t;
+      for (var i = i0; i <= i1; i++) {
+        var fr = frames[i];
+        var dx = px - fr.p.x, dy = py - fr.p.y, dz = pz - fr.p.z;
+        var along = dx * fr.t.x + dy * fr.t.y + dz * fr.t.z;
+        if (along > 1.6 || along < -1.6) continue;
+        var lat = dx * fr.r.x + dy * fr.r.y + dz * fr.r.z;
+        if (Math.abs(lat) > HW + 0.6) continue;
+        var up = dx * fr.u.x + dy * fr.u.y + dz * fr.u.z;
+        if (up < 1.7) return true;
+      }
+    }
+    return false;
+  }
+
   function sync3D(dt) {
     if (!THREE || !sim) return;
+    var T = THREE;
     // 게이트
     if (gateMesh) {
       if (sim.started) { gateMesh.material.opacity = Math.max(0, gateMesh.material.opacity - 3 * dt); gateMesh.visible = gateMesh.material.opacity > 0.02; }
@@ -531,11 +845,27 @@
     }
     // 장애물
     obsMeshes.forEach(function (om) {
-      var o = om.o, f = om.f;
-      if (o.k === "block") om.mesh.position.copy(f.p).addScaledVector(f.r, o.curU || 0).addScaledVector(f.u, 0.55);
-      else if (o.k === "sweeper") {
-        om.mesh.quaternion.copy(om.baseQ);
-        om.mesh.rotateY(o.ang || 0);
+      var o = om.o, m = om.mesh;
+      if (!om.extra) return;
+      if (o.k === "hammer") {
+        m.quaternion.copy(om.extra.baseQ);
+        m.rotateZ(o.ang || 0);
+      } else if (o.k === "mixer" || o.k === "sweeper") {
+        m.quaternion.copy(om.extra.baseQ);
+        m.rotateY(o.ang || 0);
+      } else if (o.k === "block") {
+        m.position.copy(om.extra.f.p).addScaledVector(om.extra.f.r, o.curU || 0).addScaledVector(om.extra.f.u, 0.55);
+      } else if (o.k === "gate") {
+        var f = om.extra.f;
+        var gl = o.g - o.half, gr = o.g + o.half;
+        var wA = Math.max(0.001, gl + HW), wB = Math.max(0.001, HW - gr);
+        var barA = om.extra.bars[0], barB = om.extra.bars[1];
+        barA.scale.x = wA;
+        barA.position.set(-HW + wA / 2, 0.58, 0);
+        barB.scale.x = wB;
+        barB.position.set(gr + wB / 2, 0.58, 0);
+      } else if (o.k === "wave") {
+        m.position.y = om.extra.baseY + (o.bob || 0);
       }
     });
     // 공 위치 및 실제 진행 방향에 맞춘 구름 회전
@@ -546,42 +876,65 @@
       var wp = f.p.clone().addScaledVector(f.r, B.u).addScaledVector(f.u, B.R + B.h);
       bm.mesh.position.copy(wp);
       if (sim.started && !B.done) {
-        // 오른손 좌표계 기준: +r 축 음의 회전이 전방(+t) 구름, +t 축 양의 회전이 우측(+r) 구름
         var airScale = B.h > 0.05 ? 0.35 : 1;
         bm.mesh.rotateOnWorldAxis(f.r, -((B.vs * dt) / B.R) * airScale);
-        if (Math.abs(B.vu) > 0.05) {
-          bm.mesh.rotateOnWorldAxis(f.t, ((B.vu * dt) / B.R) * airScale);
-        }
+        if (Math.abs(B.vu) > 0.05) bm.mesh.rotateOnWorldAxis(f.t, ((B.vu * dt) / B.R) * airScale);
       }
     });
-    // 드론 추격 카메라: 더 넓고 멀리서 트랙과 선두권을 함께 조망
+
+    // ---- 드론 카메라
     var live = sim.balls.filter(function (B) { return !B.done; });
-    var focusS = START_S, focusU = 0, focusSpd = 0;
+    var focusS = START_S, focusU = 0, focusSpd = 0, hasFocus = false;
     if (live.length) {
-      var lead = live.reduce(function (a, b) { return b.s > a.s ? b : a; });
-      var tail = live.reduce(function (a, b) { return b.s < a.s ? b : a; });
-      var focus = (mode === "last" && sim.finished.length > 0) ? tail : lead;
-      focusS = focus.s; focusU = focus.u; focusSpd = focus.vs;
+      var lead = live.reduce(function (p, q) { return q.s > p.s ? q : p; });
+      var tail = live.reduce(function (p, q) { return q.s < p.s ? q : p; });
+      var focusB = (mode === "last" && sim.finished.length > 0) ? tail : lead;
+      var packU = 0, packN = 0;
+      live.forEach(function (B) { if (B.s > focusB.s - 7 / trackLen) { packU += B.u; packN++; } });
+      focusS = focusB.s;
+      focusU = packN ? packU / packN : focusB.u;
+      focusSpd = focusB.vs;
+      hasFocus = true;
     } else {
       focusS = FIN_S;
+      focusU = 0;
     }
-    var backDist = phase === "run" ? 23 : 16;
-    var heightOff = phase === "run" ? 12.5 : 8.5;
-    var lookDist = 36;
-    var backS = Math.max(0, focusS - backDist / trackLen);
-    var fwdS = Math.min(1, focusS + lookDist / trackLen);
-    var bf = sampleFrame(backS), ff = sampleFrame(fwdS);
-    var targetPos = bf.p.clone().addScaledVector(bf.u, heightOff).addScaledVector(bf.r, focusU * 0.35);
-    var targetLook = ff.p.clone().addScaledVector(ff.u, 0.5).addScaledVector(ff.r, focusU * 0.18);
-    if (!camPos) { camPos = targetPos.clone(); camLook = targetLook.clone(); }
-    var k = 1 - Math.exp(-5.0 * dt);
-    camPos.lerp(targetPos, k);
-    camLook.lerp(targetLook, k);
+
+    var curve = curveAhead(focusS, 32);
+    var tight = Math.min(1, curve.a / 0.011);
+    var sideSign = curve.m > 0.0015 ? -1 : curve.m < -0.0015 ? 1 : 0; // 휘는 쪽(안쪽)의 반대 = 바깥
+    var idle = phase === "idle";
+    var backDist = idle ? 18 : 14.5 + 5.5 * tight;
+    var height = idle ? 10 : 9.2 + 7.5 * tight;
+    var lookAhead = idle ? 16 : 13 + 8 * tight;
+    var sideOut = idle ? 0 : sideSign * (2.4 + 1.8 * tight);
+
+    var backS = clamp(focusS - backDist / trackLen, 0, 1);
+    var lookS = clamp(focusS + lookAhead / trackLen, 0, 1);
+    var bf = sampleFrame(backS), lf = sampleFrame(lookS);
+
+    var targetPos = bf.p.clone().addScaledVector(bf.u, height).addScaledVector(bf.r, sideOut + focusU * 0.3);
+    var targetLook = lf.p.clone().addScaledVector(lf.u, 1.3).addScaledVector(lf.r, focusU * 0.45);
+
+    // 시야가 트랙/레일에 가리면 드론을 위로 올려서 내려다본다
+    if (!idle) {
+      for (var it = 0; it < 4 && rayBlocked(targetPos, targetLook, backS, lookS); it++) {
+        targetPos.addScaledVector(bf.u, 2.8);
+      }
+    }
+
+    if (!camPos || !camReady) { camPos = targetPos.clone(); camLook = targetLook.clone(); camReady = true; }
+    var kp = 1 - Math.exp(-8.5 * Math.min(dt, 0.05));
+    var kl = 1 - Math.exp(-11 * Math.min(dt, 0.05));
+    camPos.lerp(targetPos, kp);
+    camLook.lerp(targetLook, kl);
     camera.position.copy(camPos);
     camera.lookAt(camLook);
-    var wantFov = 58 + Math.min(10, focusSpd * 0.42);
+
+    var wantFov = (idle ? 55 : 57) + (hasFocus ? Math.min(5, focusSpd * 0.25) : 0);
     camFov += (wantFov - camFov) * Math.min(1, dt * 4);
     if (Math.abs(camera.fov - camFov) > 0.05) { camera.fov = camFov; camera.updateProjectionMatrix(); }
+
     renderer.render(scene, camera);
   }
 
@@ -697,6 +1050,9 @@
     lastText = "🛸 3D 드론 마블 레이스 결과 (" + lab + ")\n당첨: " + names[decided] + "\n\n" + order.map(function (w, k) { return (k + 1) + "등 " + names[w]; }).join("\n");
   }
 
+  var HIT_TXT = { hammer: "🔨 해머", bar: "🌀 회전 날개", gate: "🚪 막힘", wall: "🧱 쐐기",
+    wave: "🌊 둔덕", jump: "🛫 램프 점프", bumper: "💥 범퍼", block: "🧱 블록" };
+
   function frame(ts) {
     var dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016; lastTs = ts;
     if (sim) {
@@ -706,8 +1062,7 @@
       if (k === 6) acc = 0;
       if (sim.hits.length) {
         sim.hits.splice(0).forEach(function (h) {
-          if (h.k === "sweep") toast("🌀 " + names[h.who] + " 스위퍼 충돌!");
-          else if (h.k === "jump") toast("🚀 " + names[h.who] + " 점프!");
+          if (HIT_TXT[h.k]) toast(HIT_TXT[h.k] + " · " + names[h.who]);
         });
       }
       if (phase === "run") { decide(); updateRank(ts); }
@@ -727,7 +1082,7 @@
   function build() {
     assign();
     sim = createSim();
-    decided = null; finCount = 0; confetti = []; camPos = null; camLook = null;
+    decided = null; finCount = 0; confetti = []; camPos = null; camLook = null; camReady = false;
     rebuildMeshes();
   }
   function preview() {
@@ -803,7 +1158,7 @@
     scene = new T.Scene();
     scene.fog = new T.Fog("#eef3fa", 130, 380);
     camera = new T.PerspectiveCamera(58, cssW / Math.max(1, cssH), 0.3, 500);
-    var hemi = new T.HemisphereLight(0xffffff, 0x9aa3b2, 0.9);
+    var hemi = new T.HemisphereLight(0xffffff, 0x9aa3b2, 0.95);
     var sun = new T.DirectionalLight(0xffffff, 1.8);
     sun.position.set(40, 80, 30);
     scene.add(hemi, sun);
