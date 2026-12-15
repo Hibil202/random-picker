@@ -896,7 +896,7 @@
       focusSpd = focusB.vs;
       hasFocus = true;
     } else {
-      focusS = FIN_S;
+      focusS = FIN_S - 0.006;
       focusU = 0;
     }
 
@@ -904,17 +904,18 @@
     var tight = Math.min(1, curve.a / 0.011);
     var sideSign = curve.m > 0.0015 ? -1 : curve.m < -0.0015 ? 1 : 0; // 휘는 쪽(안쪽)의 반대 = 바깥
     var idle = phase === "idle";
-    var backDist = idle ? 18 : 14.5 + 5.5 * tight;
-    var height = idle ? 10 : 9.2 + 7.5 * tight;
-    var lookAhead = idle ? 16 : 13 + 8 * tight;
-    var sideOut = idle ? 0 : sideSign * (2.4 + 1.8 * tight);
+    var ending = !live.length;
+    var backDist = ending ? 13 : idle ? 18 : 14.5 + 5.5 * tight;
+    var height = ending ? 7.6 : idle ? 10 : 9.2 + 7.5 * tight;
+    var lookAhead = ending ? 7 : idle ? 16 : 13 + 8 * tight;
+    var sideOut = idle || ending ? 0 : sideSign * (2.4 + 1.8 * tight);
 
     var backS = clamp(focusS - backDist / trackLen, 0, 1);
     var lookS = clamp(focusS + lookAhead / trackLen, 0, 1);
     var bf = sampleFrame(backS), lf = sampleFrame(lookS);
 
     var targetPos = bf.p.clone().addScaledVector(bf.u, height).addScaledVector(bf.r, sideOut + focusU * 0.3);
-    var targetLook = lf.p.clone().addScaledVector(lf.u, 1.3).addScaledVector(lf.r, focusU * 0.45);
+    var targetLook = lf.p.clone().addScaledVector(lf.u, ending ? 0.9 : 1.3).addScaledVector(lf.r, focusU * 0.45);
 
     // 시야가 트랙/레일에 가리면 드론을 위로 올려서 내려다본다
     if (!idle) {
