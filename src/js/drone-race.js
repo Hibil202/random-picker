@@ -13,7 +13,7 @@
 
   var stage = $(".rstage"), cv = $(".rcv"), ctx = cv.getContext("2d");
   var ta = $("textarea"), chipsEl = $(".rchips"), goBtn = $(".rgo"), rankEl = $(".rrank"), cntEl = $(".rcount");
-  var toastEl = $(".rtoast"), hintEl = $(".rhint"), resEl = $(".rres"), actEl = $(".ract"), msgEl = $(".rmsg");
+  var hintEl = $(".rhint"), resEl = $(".rres"), actEl = $(".ract"), msgEl = $(".rmsg");
 
   function rand() {
     var c = window.crypto;
@@ -102,7 +102,7 @@
   var START_S = 0.02, FIN_S = 0.978;
   var sim = null, phase = "idle", mode = "first", decided = null, finCount = 0;
   var gateMesh = null, trackRoot = null, obsMeshes = [], ballMeshes = [];
-  var confetti = [], toastTimer = 0, lastToast = 0, rankStr = "", rankAt = 0;
+  var confetti = [], rankStr = "", rankAt = 0;
   var camPos = null, camLook = null, camFov = 62, camReady = false;
   var camBias = 0, camBiasTarget = 0, camBiasT = 0;
   var camDbg = { dist: 0, height: 0, zoom: 0 };
@@ -505,7 +505,7 @@
     });
 
     var course = buildCourse();
-    return { balls: balls, obs: course.obs, trig: course.trig, finished: [], started: false, t: 0, hits: [],
+    return { balls: balls, obs: course.obs, trig: course.trig, finished: [], started: false, t: 0,
       hitCount: {} };
   }
 
@@ -752,7 +752,6 @@
     var now = sim.t, k = B.hitT || (B.hitT = {});
     if (now - (k[kind] || -9) < 1.0) return;
     k[kind] = now;
-    if (sim.hits.length < 4) sim.hits.push({ k: kind, who: B.who });
     sim.hitCount[kind] = (sim.hitCount[kind] || 0) + 1;
   }
 
@@ -1278,21 +1277,55 @@
     if (n <= 10) s.forEach(function (w) { show[w] = 1; });
     else { s.slice(0, 3).forEach(function (w) { show[w] = 1; }); show[s[n - 1]] = 1; }
 
-    ctx.font = "700 12px Pretendard Variable,Pretendard,sans-serif";
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    var v = new THREE.Vector3();
+    // 화면에 보이는 공들의 원(중심·반지름 px) — 이름표가 공을 가리지 않게 하는 데 쓴다
+    var v = new THREE.Vector3(), vu = new THREE.Vector3();
+    var camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    var circles = [];
     ballMeshes.forEach(function (bm) {
       var B = bm.B;
-      if (B.done || !show[B.who]) return;
-      v.copy(bm.mesh.position); v.y += B.R + 0.55;
-      v.project(camera);
+      if (B.done) return;
+      v.copy(bm.mesh.position).project(camera);
       if (v.z > 1) return;
-      var x = (v.x + 1) * 0.5 * cssW, y = (1 - v.y) * 0.5 * cssH;
-      if (x < -40 || x > cssW + 40 || y < -20 || y > cssH + 20) return;
-      var w = ctx.measureText(B.name).width + 12;
-      ctx.fillStyle = "rgba(255,255,255,0.92)";
-      roundRect(x - w / 2, y - 9, w, 18, 9); ctx.fill();
-      ctx.fillStyle = B.col; ctx.fillText(B.name, x, y + 0.5);
+      var cx = (v.x + 1) * 0.5 * cssW, cy = (1 - v.y) * 0.5 * cssH;
+      vu.copy(bm.mesh.position).addScaledVector(camUp, B.R).project(camera);
+      var rpx = Math.max(1, Math.abs(vu.y - v.y) * 0.5 * cssH);
+      circles.push({ who: B.who, x: cx, y: cy, r: rpx });
+    });
+    function hitsBall(x0, y0, x1, y1, c) {
+      var nx = Math.max(x0, Math.min(c.x, x1)), ny = Math.max(y0, Math.min(c.y, y1));
+      var dx = c.x - nx, dy = c.y - ny;
+      return dx * dx + dy * dy < c.r * c.r;
+    }
+
+    // 이름표: 흰 배경 없이 얇은 외곽선만, 공 윗면에서 살짝 위에 작게. 공이나 다른 이름표를 가리면 건너뛴다
+    ctx.font = "800 11px Pretendard Variable,Pretendard,sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    var placed = [];
+    s.forEach(function (w) {
+      if (!show[w]) return;
+      var bm = null;
+      for (var i = 0; i < ballMeshes.length; i++) if (ballMeshes[i].B.who === w && !ballMeshes[i].B.done) { bm = ballMeshes[i]; break; }
+      if (!bm) return;
+      var B = bm.B, c = null;
+      for (var j = 0; j < circles.length; j++) if (circles[j].who === w) { c = circles[j]; break; }
+      if (!c) return;
+      var m = ctx.measureText(B.name), tw = m.width;
+      var asc = m.actualBoundingBoxAscent || 9, desc = m.actualBoundingBoxDescent || 2;
+      var bx = c.x, by = c.y - c.r - 3 - desc;   // 공 윗면에서 3px 위
+      var x0 = bx - tw / 2 - 2, x1 = bx + tw / 2 + 2, y0 = by - asc - 2, y1 = by + desc + 1;
+      if (x1 < 0 || x0 > cssW || y1 < 0 || y0 > cssH) return;
+      for (var k = 0; k < circles.length; k++) if (hitsBall(x0, y0, x1, y1, circles[k])) return;
+      for (var q = 0; q < placed.length; q++) {
+        var p = placed[q];
+        if (x0 < p.x1 && x1 > p.x0 && y0 < p.y1 && y1 > p.y0) return;
+      }
+      placed.push({ x0: x0, y0: y0, x1: x1, y1: y1 });
+      ctx.lineWidth = 2.5; ctx.strokeStyle = "rgba(15,23,42,0.82)";
+      ctx.shadowColor = "rgba(15,23,42,0.28)"; ctx.shadowBlur = 2; ctx.shadowOffsetY = 1;
+      ctx.strokeText(B.name, bx, by);
+      ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      ctx.fillStyle = B.col; ctx.fillText(B.name, bx, by);
     });
 
     // 우측 미니맵
@@ -1313,15 +1346,6 @@
   function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
   // ---------------------------------------------------------------- 루프 & UI
-  function toast(text) {
-    var now = performance.now();
-    if (now - lastToast < 900) return;
-    lastToast = now;
-    toastEl.textContent = text;
-    toastEl.classList.remove("on"); void toastEl.offsetWidth; toastEl.classList.add("on");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toastEl.classList.remove("on"); }, 1400);
-  }
   function burst() {
     for (var i = 0; i < 90; i++) {
       confetti.push({ x: cssW * (0.15 + rand() * 0.7), y: cssH * 0.55, vx: (rand() - 0.5) * 9, vy: -5 - rand() * 7, r: rand() * 6, vr: (rand() - 0.5) * 0.4,
@@ -1380,10 +1404,6 @@
     lastText = "🛸 3D 드론 마블 레이스 결과 (" + lab + ")\n당첨: " + names[decided] + "\n\n" + order.map(function (w, k) { return (k + 1) + "등 " + names[w]; }).join("\n");
   }
 
-  var HIT_TXT = { hammer: "🔨 해머", rotor: "🌀 회전 날개", seesaw: "⚖️ 시소", door: "🚪 스윙 도어", gate: "🚧 게이트",
-    wall: "🧱 쐐기", hump: "🌊 둔덕", jump: "🛫 램프 점프", pin: "💥 범퍼", block: "🧱 블록",
-    roller: "🪨 롤러", press: "🛠️ 프레스", step: "🪜 계단 턱" };
-
   function frame(ts) {
     var dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016; lastTs = ts;
     if (sim) {
@@ -1391,11 +1411,6 @@
       var k = 0;
       while (acc >= STEP && k < 6) { stepSim(STEP); acc -= STEP; k++; }
       if (k === 6) acc = 0;
-      if (sim.hits.length) {
-        sim.hits.splice(0).forEach(function (h) {
-          if (HIT_TXT[h.k]) toast(HIT_TXT[h.k] + " · " + names[h.who]);
-        });
-      }
       if (phase === "run") { decide(); updateRank(ts); }
       confetti.forEach(function (c) { c.x += c.vx; c.y += c.vy; c.vy += 0.22; c.vx *= 0.99; c.r += c.vr; c.life -= dt * 0.4; });
       confetti = confetti.filter(function (c) { return c.life > 0 && c.y < cssH + 20; });

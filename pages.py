@@ -135,7 +135,7 @@ RACE = """<div class="card tool race" data-tool="race">
 </div>"""
 
 
-DRONE_RACE = RACE.replace('data-tool="race"', 'data-tool="drone-race"').replace('aria-label="구슬 레이스 코스"', 'aria-label="3D 드론 마블 레이스 코스"')
+DRONE_RACE = RACE.replace('data-tool="race"', 'data-tool="drone-race"').replace('aria-label="구슬 레이스 코스"', 'aria-label="3D 드론 마블 레이스 코스"').replace('<div class="rtoast" aria-hidden="true"></div>\n', '')
 
 
 TOOLS = [
