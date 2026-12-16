@@ -1426,6 +1426,7 @@
         w: 5 + rand() * 5, h: 3 + rand() * 4, c: PAL[Math.floor(rand() * 12)], life: 1 });
     }
   }
+  var rankNameSig = "", rankEms = [];
   function updateRank(now) {
     if (now - rankAt < 150 || phase !== "run") return;
     rankAt = now;
@@ -1435,9 +1436,17 @@
     var str = items.map(function (x) { return x[0] + ":" + x[1]; }).join("|");
     if (str === rankStr) return;
     rankStr = str;
+    var nameSig = items.map(function (x) { return x[1]; }).join("|");
+    if (nameSig === rankNameSig && rankEms.length === items.length) {
+      // 같은 멤버가 계속 상위권이면 숫자만 바꾼다(알약이 다시 나타나는 애니메이션으로 깜빡이지 않게)
+      for (var q = 0; q < items.length; q++) if (rankEms[q].textContent !== items[q][0]) rankEms[q].textContent = items[q][0];
+      return;
+    }
+    rankNameSig = nameSig;
     rankEl.innerHTML = items.map(function (x) {
       return '<span class="' + (x[0] === "꼴찌" ? "last" : "") + '"><em>' + x[0] + '</em><i style="background:' + cols[x[1]] + '"></i>' + esc(names[x[1]]) + "</span>";
     }).join("");
+    rankEms = Array.prototype.slice.call(rankEl.querySelectorAll("em"));
   }
   function decide() {
     var n = names.length, f = sim.finished;
@@ -1540,7 +1549,7 @@
     phase = "count";
     el.classList.add("racing"); el.classList.remove("finished");
     goBtn.disabled = true; goBtn.textContent = "달리는 중…";
-    resEl.innerHTML = ""; actEl.hidden = true; hintEl.hidden = true; rankEl.innerHTML = ""; rankStr = "";
+    resEl.innerHTML = ""; actEl.hidden = true; hintEl.hidden = true; rankEl.innerHTML = ""; rankStr = ""; rankNameSig = ""; rankEms = [];
     var top = stage.getBoundingClientRect().top;
     if (top < 90 || top > window.innerHeight * 0.35) stage.scrollIntoView({ behavior: "smooth", block: "start" });
     wake(1e9);
