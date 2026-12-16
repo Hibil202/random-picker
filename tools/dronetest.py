@@ -90,7 +90,7 @@ def main():
             page.click('[data-tool="drone-race"] .rgo')
             t0 = time.time()
             samples, last_fin = [], -1
-            shots_at = [6, 22, 28, 34, 44]
+            shots_at = [6, 14, 24, 34, 44, 54]
             si = 0
             while time.time() - t0 < args.wait:
                 page.wait_for_timeout(1000)

@@ -101,7 +101,7 @@
   var SAMPLES = 900;
   var START_S = 0.02, FIN_S = 0.978;
   var sim = null, phase = "idle", mode = "first", decided = null, finCount = 0;
-  var gateMesh = null, obsMeshes = [], ballMeshes = [];
+  var gateMesh = null, trackRoot = null, obsMeshes = [], ballMeshes = [];
   var confetti = [], toastTimer = 0, lastToast = 0, rankStr = "", rankAt = 0;
   var camPos = null, camLook = null, camFov = 62, camReady = false;
   var camBias = 0, camBiasTarget = 0, camBiasT = 0;
@@ -309,6 +309,7 @@
     cinst.frustumCulled = false;
     root.add(cinst);
 
+    trackRoot = root;
     scene.add(root);
   }
 
@@ -546,11 +547,23 @@
   }
   function upGeo(geo) { geo.rotateX(Math.PI / 2); return geo; }   // 원기둥 축 Y → Z(위)
 
+  // 화면 다시 만들 때 GPU 자원 반납 (레이스를 여러 번 돌려도 메모리가 쌓이지 않게)
+  function disposeGeo(root, withMat) {
+    if (!root) return;
+    root.traverse(function (o) {
+      if (o.geometry) o.geometry.dispose();
+      if (withMat && o.material) {
+        var ms = Array.isArray(o.material) ? o.material : [o.material];
+        ms.forEach(function (m) { if (m.map) m.map.dispose(); m.dispose(); });
+      }
+    });
+  }
+
   function rebuildMeshes() {
     if (!THREE || !scene || !sim) return;
     var T = THREE, M = mats();
-    obsMeshes.forEach(function (o) { scene.remove(o.mesh); });
-    ballMeshes.forEach(function (o) { scene.remove(o.mesh); });
+    obsMeshes.forEach(function (o) { scene.remove(o.mesh); disposeGeo(o.mesh, false); });
+    ballMeshes.forEach(function (o) { scene.remove(o.mesh); disposeGeo(o.mesh, true); });
     obsMeshes = []; ballMeshes = [];
 
     sim.obs.forEach(function (o) {
@@ -1491,6 +1504,21 @@
     sun.position.set(40, 80, 30);
     scene.add(hemi, sun);
     stage.classList.add("is3d");
+    // GPU가 컨텍스트를 잃었다 되찾으면(메모리 압박) 배경·그림자를 다시 세팅하고 다시 그린다
+    glc.addEventListener("webglcontextlost", function (e) { e.preventDefault(); }, false);
+    glc.addEventListener("webglcontextrestored", function () {
+      try {
+        renderer.setClearColor("#eef3fa");
+        renderer.outputColorSpace = T.SRGBColorSpace;
+        renderer.shadowMap.enabled = true;
+        camReady = false; camPos = null; camLook = null;
+        if (trackRoot) { scene.remove(trackRoot); disposeGeo(trackRoot, false); trackRoot = null; }
+        MAT = {}; gateMesh = null;
+        buildTrackGeometry();
+        rebuildMeshes();
+        fit(); wake(1500);
+      } catch (err) {}
+    }, false);
     buildSpline(T);
     buildTrackGeometry();
     fit();
