@@ -1241,92 +1241,54 @@
       bm.mesh.quaternion.set(B.body.quaternion.x, B.body.quaternion.y, B.body.quaternion.z, B.body.quaternion.w);
     });
 
-    // ---- 드론 카메라: 선두~중위권 무리가 한 화면에
+    // ---- 드론 카메라: 무리 전체(선두~45유닛)를 담고, 마지막 공 뒤로 여유 있게 물러난다
     var live = sim.balls.filter(function (B) { return !B.done; });
-    var focusS = START_S, focusU = 0, focusSpd = 0, hasFocus = false, zoom = 0;
+    var focusS = START_S, focusU = 0, focusSpd = 0, camBack = 18, height = 10, lookAhead = 8, endMode = false;
     if (live.length) {
       var lead = live.reduce(function (p, q) { return q.s > p.s ? q : p; });
       var tail = live.reduce(function (p, q) { return q.s < p.s ? q : p; });
-      var spread = Math.max(0, (lead.s - tail.s) * trackLen);
-      zoom = clamp((spread - 45) / 220, 0, live.length >= 16 ? 1 : 0.72);
-      if (!camBiasT || sim.t - camBiasT > 0.5) {
-        camBiasT = sim.t;
-        var bestC = -1e9, bestD = 0;
-        [0, 15, 30, 45, 60].forEach(function (d) {
-          if (d > spread) return;
-          var f0 = lead.s - d / trackLen, c = 0;
-          live.forEach(function (B) { if (B.s >= f0 - 25 / trackLen && B.s <= f0 + 17 / trackLen) c++; });
-          var score = c - d * 0.02;
-          if (score > bestC) { bestC = score; bestD = d; }
-        });
-        camBiasTarget = bestD;
-      }
-      var dcam = camBiasTarget - camBias;
-      camBias += (dcam > 0 ? 1 : -1) * Math.min(Math.abs(dcam), 26 * Math.min(dt, 0.05));
-      var focusB = (mode === "last" && sim.finished.length > 0) ? tail : lead;
-      if (phase === "idle" || phase === "count") {
-        // 출발 전에는 공들이 화면 가운데에 오도록 무리 중앙을 본다
-        var ms0 = live.map(function (B) { return B.s; }).sort(function (a, b) { return a - b; });
-        focusS = (ms0[0] + ms0[ms0.length - 1]) / 2;
-        var us0 = 0; live.forEach(function (B) { us0 += B.u; });
-        focusU = us0 / live.length;
-        focusSpd = 0;
-        hasFocus = true;
-        var c0 = curveAhead(focusS, 34);
-        curve = c0; tight = Math.min(1, c0.a / 0.011); sideSign = c0.m > 0.0015 ? -1 : c0.m < -0.0015 ? 1 : 0;
-        var bf0 = sampleFrame(clamp(focusS - 15 / trackLen, 0, 1)), lf0 = sampleFrame(clamp(focusS + 6 / trackLen, 0, 1));
-        var tPos0 = bf0.p.clone().addScaledVector(bf0.u, 7.6).addScaledVector(bf0.r, focusU * 0.3);
-        var tLook0 = lf0.p.clone().addScaledVector(lf0.u, 1.0).addScaledVector(lf0.r, focusU * 0.5);
-        if (!camPos || !camReady) { camPos = tPos0.clone(); camLook = tLook0.clone(); camReady = true; }
-        var kp0 = 1 - Math.exp(-7.5 * Math.min(dt, 0.05));
-        var kl0 = 1 - Math.exp(-10 * Math.min(dt, 0.05));
-        camPos.lerp(tPos0, kp0); camLook.lerp(tLook0, kl0);
-        camera.position.copy(camPos); camera.lookAt(camLook);
-        var fv = 58;
-        camFov += (fv - camFov) * Math.min(1, dt * 4);
-        if (Math.abs(camera.fov - camFov) > 0.05) { camera.fov = camFov; camera.updateProjectionMatrix(); }
-        renderer.render(scene, camera);
-        return;
-      }
-      if (mode === "last" && sim.finished.length > 0) focusS = tail.s;
-      else {
-        var bs = lead.s - camBias / trackLen;
-        var medArr = live.map(function (B) { return B.s; }).sort(function (a, b) { return a - b; });
-        var medS = medArr[Math.floor(medArr.length / 2)];
-        focusS = bs + (medS - bs) * (0.8 * zoom);
-      }
-      var nu = 0, su = 0;
-      live.forEach(function (B) { if (Math.abs(B.s - focusS) < 16 / trackLen) { su += B.u; nu++; } });
-      focusU = nu ? su / nu : focusB.u;
-      focusSpd = focusB.vs;
-      hasFocus = true;
+      endMode = (mode === "last" && sim.finished.length > 0);
+      var anchor = endMode ? tail : lead;
+      var minS = 1, maxS = 0, usum = 0, nn = 0;
+      live.forEach(function (B) {
+        if (endMode || B.s >= anchor.s - 45 / trackLen) {
+          if (B.s < minS) minS = B.s;
+          if (B.s > maxS) maxS = B.s;
+          usum += B.u; nn++;
+        }
+      });
+      if (!nn) { minS = maxS = anchor.s; usum = anchor.u; nn = 1; }
+      var spreadU = Math.max(0, (maxS - minS) * trackLen);
+      focusS = endMode ? tail.s : (minS + maxS) / 2;
+      focusU = usum / nn;
+      camBack = 20 + spreadU * 0.45;
+      height = 11.5 + spreadU * 0.12 + (live.length > 16 ? 2 : 0);
+      lookAhead = endMode ? 7 : 10;
+      focusSpd = anchor.vs;
     } else {
       focusS = FIN_S - 0.006;
-      focusU = 0;
+      focusU = 0; camBack = 15; height = 9; lookAhead = 6;
     }
 
     var curve = curveAhead(focusS, 34);
     var tight = Math.min(1, curve.a / 0.011);
     var sideSign = curve.m > 0.0015 ? -1 : curve.m < -0.0015 ? 1 : 0;
     var idle = phase === "idle" || phase === "count";
-    var ending = !live.length;
-    var backDist = ending ? 17 : idle ? 17 : (23 + 8 * tight) * (1 + 0.5 * zoom);
-    var height = ending ? 9.5 : idle ? 8.5 : (13.5 + 6 * tight) * (1 + 0.36 * zoom);
-    var lookAhead = ending ? 8 : idle ? 9 : (14 + 6 * tight) * (1 + 0.26 * zoom);
-    var sideOut = idle || ending ? 0 : sideSign * (3.0 + 2.4 * tight);
+    var sideOut = idle || !live.length ? 0 : sideSign * 1.8;
 
-    camDbg.dist = backDist; camDbg.height = height; camDbg.zoom = zoom;
+    camDbg.dist = camBack; camDbg.height = height; camDbg.zoom = tight;
 
-    var backS = clamp(focusS - backDist / trackLen, 0, 1);
-    var lookS = clamp(focusS + lookAhead / trackLen, 0, 1);
-    var bf = sampleFrame(backS), lf = sampleFrame(lookS);
-
-    var targetPos = bf.p.clone().addScaledVector(bf.u, height).addScaledVector(bf.r, sideOut + focusU * 0.25);
-    var targetLook = lf.p.clone().addScaledVector(lf.u, ending ? 0.9 : 1.4).addScaledVector(lf.r, focusU * 0.4);
+    // 공들이 달리는 방향의 '뒤'에 띄운다(스플라인을 거꾸로 따라가면 헤어핀에서 다른 구간이 잡힌다)
+    var ff0 = sampleFrame(focusS);
+    var centerP = ff0.p.clone().addScaledVector(ff0.r, focusU * 0.45);
+    var targetPos = centerP.clone().addScaledVector(ff0.t, -camBack).addScaledVector(ff0.u, height).addScaledVector(ff0.r, sideOut);
+    var targetLook = centerP.clone().addScaledVector(ff0.t, lookAhead).addScaledVector(ff0.u, 1.1).addScaledVector(ff0.r, focusU * 0.2);
 
     if (!idle) {
-      for (var it = 0; it < 5 && rayBlocked(targetPos, targetLook, backS, lookS); it++) {
-        targetPos.addScaledVector(bf.u, 3.0);
+      var sFrom = clamp(focusS - (camBack + 6) / trackLen, 0, 1);
+      var sTo = clamp(focusS + (lookAhead + 6) / trackLen, 0, 1);
+      for (var it = 0; it < 6 && rayBlocked(targetPos, targetLook, sFrom, sTo); it++) {
+        targetPos.addScaledVector(ff0.u, 2.5);
       }
     }
 
@@ -1338,7 +1300,7 @@
     camera.position.copy(camPos);
     camera.lookAt(camLook);
 
-    var wantFov = (idle ? 58 : 60) + (hasFocus ? Math.min(6, focusSpd * 0.28) : 0) + (tight > 0.5 ? 3 : 0);
+    var wantFov = (idle ? 58 : 60) + Math.min(5, Math.abs(focusSpd) * 0.22) + (tight > 0.5 ? 2.5 : 0);
     camFov += (wantFov - camFov) * Math.min(1, dt * 4);
     if (Math.abs(camera.fov - camFov) > 0.05) { camera.fov = camFov; camera.updateProjectionMatrix(); }
 
@@ -1654,6 +1616,25 @@
     labels: function () { return { at: sim ? +sim.t.toFixed(2) : 0, n: labelStats.length, names: labelStats.slice() }; },
     bodies: function () { return world ? world.bodies.length : 0; },
     pause: function (v) { paused = !!v; if (!v) wake(1200); return paused; },
+    cameraPos: function () {
+      if (!camera) return null;
+      var v = new THREE.Vector3();
+      return {
+        pos: [+camera.position.x.toFixed(1), +camera.position.y.toFixed(1), +camera.position.z.toFixed(1)],
+        look: camLook ? [+camLook.x.toFixed(1), +camLook.y.toFixed(1), +camLook.z.toFixed(1)] : null,
+        fov: +camera.fov.toFixed(1)
+      };
+    },
+    screen: function () {
+      if (!camera || !sim) return [];
+      var v = new THREE.Vector3();
+      return sim.balls.map(function (B) {
+        v.set(B.body.position.x, B.body.position.y, B.body.position.z);
+        var d = camera.position.distanceTo(v);
+        v.project(camera);
+        return { n: B.name, x: +((v.x + 1) * 0.5 * cssW).toFixed(0), y: +((1 - v.y) * 0.5 * cssH).toFixed(0), d: +d.toFixed(1), s: +B.s.toFixed(3) };
+      });
+    },
     renderOnce: function () { if (THREE && sim) { sync3D(1 / 60); drawOverlay(); } return sim ? +sim.t.toFixed(2) : 0; },
     summary: summary,
     tune: function (o) {
