@@ -1525,7 +1525,9 @@ trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
         curW += w + 4;
       });
       if (cur.length) rows.push(cur);
-      for (var ri2 = rows.length - 1, yy = cssH - 5 - chipH / 2; ri2 >= 0; ri2--, yy -= chipH + 4) {
+      // 안내 알약(아래 16px)이 있을 때는 그 위로 비켜 그린다
+      var baseY = cssH - ((phase === "idle" || phase === "count") ? 58 : (phase === "done" ? 8 : 5)) - chipH / 2;
+      for (var ri2 = rows.length - 1, yy = baseY; ri2 >= 0; ri2--, yy -= chipH + 4) {
         var row = rows[ri2], total = 0;
         row.forEach(function (c) { total += c.w + 4; });
         total -= 4;
@@ -1859,7 +1861,7 @@ trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
     THREE = T; CANNON = C;
     glc = document.createElement("canvas"); glc.className = "rgl"; glc.setAttribute("aria-hidden", "true");
     stage.insertBefore(glc, cv);
-    renderer = new T.WebGLRenderer({ canvas: glc, antialias: true, powerPreference: "high-performance" });
+    renderer = new T.WebGLRenderer({ canvas: glc, antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: true });
     renderer.outputColorSpace = T.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
     renderer.setClearColor("#eef3fa");
