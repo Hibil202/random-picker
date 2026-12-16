@@ -1338,7 +1338,11 @@
       var dx = c.x - nx, dy = c.y - ny;
       return dx * dx + dy * dy < c.r * c.r;
     }
-    var DIRS = [[0, -1], [-0.8, -1], [0.8, -1], [-1, -0.15], [1, -0.15], [0, 1], [-0.8, 1], [0.8, 1]];
+    // 공 둘레 1바퀴(가까운 자리) → 한 겹 더 바깥(먼 자리)까지 16곳을 차례로 시도한다
+    var DIRS = [];
+    for (var rg = 0; rg < 2; rg++) {
+      [[0, -1], [-0.8, -1], [0.8, -1], [-1, -0.15], [1, -0.15], [0, 1], [-0.8, 1], [0.8, 1]].forEach(function (d) { DIRS.push([d[0], d[1], rg]); });
+    }
 
     ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
     ctx.lineJoin = "round"; ctx.lineCap = "round";
@@ -1356,9 +1360,9 @@
       var prefer = (B.lblSlot || 0) % DIRS.length, chosen = -1, rect = null;
       for (var k = 0; k < DIRS.length; k++) {
         var si = k === 0 ? prefer : (k <= prefer ? k - 1 : k);   // 기억한 자리부터
-        var dxx = DIRS[si][0], dyy = DIRS[si][1];
-        var cx = it.x + dxx * (it.r + bw / 2 + 2.5);
-        var cy = it.y + dyy * (it.r + bh / 2 + 2.5);
+        var dxx = DIRS[si][0], dyy = DIRS[si][1], ring = DIRS[si][2];
+        var cx = it.x + dxx * (it.r + bw / 2 + 2.5 + ring * (bh + 3));
+        var cy = it.y + dyy * (it.r + bh / 2 + 2.5 + ring * (bh + 3));
         if (cx - bw / 2 < 2) cx = bw / 2 + 2;
         if (cx + bw / 2 > cssW - 2) cx = cssW - bw / 2 - 2;
         if (cy - bh / 2 < 2) cy = bh / 2 + 2;
@@ -1374,9 +1378,9 @@
       }
       if (!rect) {
         // 30명이 한 덩어리로 몰린 순간: 그래도 숨기지 않고 기억한 자리에 그린다
-        var ddx2 = DIRS[prefer][0], ddy2 = DIRS[prefer][1];
-        var cx2 = clamp(it.x + ddx2 * (it.r + bw / 2 + 2.5), bw / 2 + 2, cssW - bw / 2 - 2);
-        var cy2 = clamp(it.y + ddy2 * (it.r + bh / 2 + 2.5), bh / 2 + 2, cssH - bh / 2 - 2);
+        var ddx2 = DIRS[prefer][0], ddy2 = DIRS[prefer][1], ring2 = DIRS[prefer][2];
+        var cx2 = clamp(it.x + ddx2 * (it.r + bw / 2 + 2.5 + ring2 * (bh + 3)), bw / 2 + 2, cssW - bw / 2 - 2);
+        var cy2 = clamp(it.y + ddy2 * (it.r + bh / 2 + 2.5 + ring2 * (bh + 3)), bh / 2 + 2, cssH - bh / 2 - 2);
         rect = { x0: cx2 - bw / 2, y0: cy2 - bh / 2, x1: cx2 + bw / 2, y1: cy2 + bh / 2, cx: cx2, cy: cy2 };
         chosen = prefer;
       }
