@@ -1191,7 +1191,7 @@
       live.forEach(function (B) { if (B.s > lead.s - 9 / trackLen) { packU += B.u; packN++; } });
       var spread = Math.max(0, (lead.s - tail.s) * trackLen);
       // 무리가 벌어질수록 드론이 더 뒤·더 위로 물러나 한 화면에 더 많이 담는다
-      zoom = clamp((spread - 45) / 220, 0, 1);
+      zoom = clamp((spread - 45) / 220, 0, live.length >= 16 ? 1 : 0.72);
       if (!camBiasT || sim.t - camBiasT > 0.5) {
         camBiasT = sim.t;
         var bestC = -1e9, bestD = 0;
