@@ -1401,7 +1401,7 @@ trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
     var v = new THREE.Vector3(), vUp = new THREE.Vector3(), vw = new THREE.Vector3();
     var camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
     var TOP = 46, RIGHT = 18, SIDE = 3, BOT = 5;
-    var items = [], circles = [];
+    var items = [], circles = [], offs = [];
     ballMeshes.forEach(function (bm) {
       var B = bm.B;
       var pos = bm.mesh.position;
@@ -1418,19 +1418,10 @@ trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
       var d = camera.position.distanceTo(pos);
       if (onScreen) {
         circles.push({ x: x, y: y, r: rpx });
-        items.push({ B: B, x: x, y: y, r: rpx, d: d, edge: false });
+        items.push({ B: B, x: x, y: y, r: rpx, d: d });
       } else {
-        // 화면 밖/카메라 뒤: 화면 가장자리 안쪽으로 끌어와 자리를 잡는다
-        var dx, dy;
-        if (behind) { dx = vw.x; dy = -vw.y; if (Math.abs(dx) + Math.abs(dy) < 1e-3) { dx = 0; dy = 1; } }
-        else { dx = x - cssW / 2; dy = y - (TOP + cssH) / 2; if (Math.abs(dx) + Math.abs(dy) < 1e-3) { dx = 0; dy = 1; } }
-        var hw2 = cssW / 2 - RIGHT - SIDE - 5, hh2 = (cssH - TOP - BOT) / 2 - SIDE - 5;
-        var ln = Math.max(Math.abs(dx) / Math.max(1, hw2), Math.abs(dy) / Math.max(1, hh2), 1e-4);
-        var ax = clamp(cssW / 2 + dx / ln, RIGHT + SIDE + 5, cssW - SIDE - 5);
-        var ay = clamp((TOP + cssH - BOT) / 2 + dy / ln, TOP + SIDE + 5, cssH - BOT - SIDE - 5);
-        var on = Math.abs(dx) + Math.abs(dy) || 1;
-        circles.push({ x: ax, y: ay, r: 5 });
-        items.push({ B: B, x: ax, y: ay, r: 5, d: d, edge: true, odx: dx / on, ody: dy / on });
+        // 화면 밖/카메라 뒤: 아래쪽 이름 띰에 모아 둔다(공이 화면에 없어도 이름은 반듬 보인다)
+        offs.push({ B: B, d: d });
       }
     });
     items.sort(function (a, b) { return b.d - a.d; });   // 먼 것부터 그려 가까운 이름표가 위로
@@ -1461,23 +1452,16 @@ trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
     labelStats = [];
     items.forEach(function (it) {
       var B = it.B;
-      var fs = it.edge ? 11.2 : clamp(12.5 - it.d * 0.011, 10.5, 12.2);
+      var fs = clamp(12.5 - it.d * 0.011, 10.5, 12.2);
       ctx.font = "800 " + fs.toFixed(1) + "px Pretendard Variable,Pretendard,sans-serif";
       var m = ctx.measureText(B.name);
       var tw = m.width;
       var asc = m.actualBoundingBoxAscent || fs * 0.78, desc = m.actualBoundingBoxDescent || fs * 0.22;
       var fh = asc + desc;
       var bw = tw + 4, bh = fh + 2;
-      // 가장자리로 끌어온 공은 화면 안쪽 방향부터, 화면 안 공은 기억한 자리부터 시도한다
-      var order = [];
-      if (it.edge) {
-        var list = DIRS.map(function (dd, i) { return [i, dd[0] * (-it.odx) + dd[1] * (-it.ody)]; });
-        list.sort(function (a, b) { return b[1] - a[1]; });
-        list.forEach(function (xx) { order.push(xx[0]); });
-      } else {
-        var pref = (B.lblSlot || 0) % DIRS.length;
-        for (var k = 0; k < DIRS.length; k++) order.push(k === 0 ? pref : (k <= pref ? k - 1 : k));
-      }
+      // 기억한 자리부터 8방향을 차례로 시도한다
+      var pref = (B.lblSlot || 0) % DIRS.length, order = [];
+      for (var k = 0; k < DIRS.length; k++) order.push(k === 0 ? pref : (k <= pref ? k - 1 : k));
       var chosen = -1, rect = null;
       for (var oi = 0; oi < order.length; oi++) {
         var si = order[oi], dxx = DIRS[si][0], dyy = DIRS[si][1];
@@ -1499,8 +1483,8 @@ trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
         }
       }
       if (!rect) {
-        // 그래도 자리가 없을 만큼 붐비면 숨기지 않고 기억한 자리(또는 화면 안쪽)에 그린다
-        var si2 = it.edge ? order[0] : ((B.lblSlot || 0) % DIRS.length);
+        // 그래도 자리가 없을 만큼 붐비면 숨기지 않고 기억한 자리에 그린다
+        var si2 = (B.lblSlot || 0) % DIRS.length;
         var d2x = DIRS[si2][0], d2y = DIRS[si2][1];
         rect = clampRect(it.x + d2x * (it.r + 2.5 + (d2x ? bw / 2 : 0)), it.y + d2y * (it.r + 2.5 + (d2y ? bh / 2 : 0)), bw, bh);
         chosen = si2;
@@ -1508,18 +1492,7 @@ trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
       if (chosen >= 0) B.lblSlot = chosen;
       placed.push(rect);
 
-      // 화면 밖/카메라 뒤 공: 가장자리 자리에 공 색 점과 바깥 방향 표시
-      if (it.edge) {
-        ctx.beginPath(); ctx.arc(it.x, it.y, 4.2, 0, 6.2832);
-        ctx.fillStyle = B.col; ctx.fill();
-        ctx.lineWidth = 1.6; ctx.strokeStyle = "#ffffff"; ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(it.x + it.odx * 4.5, it.y + it.ody * 4.5);
-        ctx.lineTo(it.x + it.odx * 9, it.y + it.ody * 9);
-        ctx.lineWidth = 2.2; ctx.strokeStyle = B.col; ctx.stroke();
-      }
-
-      // 공(또는 가장자리 점)에서 이름표까지 가는 가는 지시선(멀리 밀렸을 때만)
+      // 공에서 이름표까지 가는 가는 지시선(멀리 밀렸을 때만)
       var ex = rect.cx - it.x, ey = rect.cy - it.y, el = Math.sqrt(ex * ex + ey * ey) || 1;
       if (el > it.r + 7) {
         ctx.strokeStyle = "rgba(20,32,48,0.3)"; ctx.lineWidth = 1;
@@ -1537,6 +1510,41 @@ trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
       ctx.fillText(B.name, tx, ty);
       labelStats.push(B.name);
     });
+
+    // 화면에 없는 공(카메라 뒤·화면 밖)은 아래쪽 띠에 이름 칩으로 모아 보여 준다 — 하나도 숨기지 않는다
+    if (offs.length) {
+      offs.sort(function (a, b) { return b.B.s - a.B.s; });
+      var fs2 = 11, padX = 7, dotR = 3.4, gapC = 5, chipH = 19;
+      ctx.font = "800 " + fs2 + "px Pretendard Variable,Pretendard,sans-serif";
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      var rows = [], cur = [], curW = 0, maxW = cssW - RIGHT - SIDE - 8;
+      offs.forEach(function (o) {
+        var w = padX * 2 + dotR * 2 + gapC + ctx.measureText(o.B.name).width;
+        if (curW + w > maxW && cur.length) { rows.push(cur); cur = []; curW = 0; }
+        cur.push({ o: o, w: w });
+        curW += w + 4;
+      });
+      if (cur.length) rows.push(cur);
+      for (var ri2 = rows.length - 1, yy = cssH - 5 - chipH / 2; ri2 >= 0; ri2--, yy -= chipH + 4) {
+        var row = rows[ri2], total = 0;
+        row.forEach(function (c) { total += c.w + 4; });
+        total -= 4;
+        var xx = clamp(cssW / 2 - total / 2, RIGHT + 4, cssW - SIDE - total - 4);
+        row.forEach(function (c) {
+          var B3 = c.o.B;
+          ctx.fillStyle = "rgba(255,255,255,0.92)";
+          roundRect(xx, yy - chipH / 2, c.w, chipH, 9); ctx.fill();
+          ctx.strokeStyle = "rgba(20,32,48,0.14)"; ctx.lineWidth = 1; ctx.stroke();
+          ctx.beginPath(); ctx.arc(xx + padX + dotR, yy, dotR, 0, 6.2832);
+          ctx.fillStyle = B3.col; ctx.fill();
+          ctx.fillStyle = "#141f2e";
+          ctx.fillText(B3.name, xx + padX + dotR * 2 + gapC, yy + 0.5);
+          labelStats.push(B3.name);
+          xx += c.w + 4;
+        });
+      }
+      ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    }
 
     // 우측 미니맵
     var mx = cssW - 9, top = 52, bot = cssH - 16, H = bot - top;
