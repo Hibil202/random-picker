@@ -1,4 +1,6 @@
-// 골라줘 3D 드론 마블 레이스: 스플라인 트랙 위를 구슬들이 구르고 드론 카메라가 뒤따라감
+// 골라줘 3D 드론 마블 레이스
+// 실제 3D 강체 물리(cannon-es) 위에서 구슬이 질량·마찰·반발·구름 회전으로 굴러가고,
+// 드론 카메라가 선두 무리를 뒤따라간다. 이름표는 모든 구슬 위에 항상 떠 있다.
 (function () {
   var el = document.querySelector('[data-tool="drone-race"]');
   if (!el || !window.Golla) return;
@@ -75,7 +77,10 @@
     b.querySelector("i").style.background = cols[i];
     b.classList.remove("bump"); void b.offsetWidth; b.classList.add("bump");
     save();
-    if (sim && phase === "idle") rebuildMeshes();
+    if (sim && phase === "idle") {
+      sim.balls.forEach(function (B) { B.col = cols[B.who]; });
+      rebuildMeshes();
+    }
   });
 
   // ---------------------------------------------------------------- 화면 크기
@@ -94,20 +99,31 @@
     }
   }
 
-  // ---------------------------------------------------------------- 3D 트랙 & 물리
-  var THREE = null, renderer = null, scene = null, camera = null, glc = null;
+  // ---------------------------------------------------------------- 트랙(스플라인)
+  var THREE = null, CANNON = null, renderer = null, scene = null, camera = null, glc = null;
+  var world = null, trackBodies = [], simBodies = [], obsByBody = {};
   var trackCurve = null, trackLen = 1169, frames = [];
-  var HW = 5.6; // 트랙 반폭
+  var HW = 5.6;                  // 트랙 반폭
   var SAMPLES = 900;
   var START_S = 0.02, FIN_S = 0.978;
+  var RAIL_H = 3.2;              // 물리 가드레일 높이 (30명이 몰려도 구슬이 넘어가지 않게)
+  var VIS_RAIL = 2.4;            // 화면에 보이는 유리 레일 높이
+  var GRAV = -18;                // 중력(월드 단위)
+  var TARGET_SPEED = 34;         // 구슬 추진 목표 속도
+  var THRUST = 45;               // 목표보다 느릴 때 미는 힘(가속도)
+  var STEP = 1 / 120;            // 물리 고정 스텝 120Hz
+
+  // 물리 충돌 그룹: 완주한 구슬은 달리는 구슬을 막지 않는다
+  var G_TRACK = 1, G_OBS = 2, G_BALL = 4, G_DONE = 8, G_WALL = 16;
+
   var sim = null, phase = "idle", mode = "first", decided = null, finCount = 0;
   var gateMesh = null, trackRoot = null, obsMeshes = [], ballMeshes = [];
-  var confetti = [], rankStr = "", rankAt = 0;
+  var confetti = [], rankStr = "", rankAt = 0, labelStats = [];
   var camPos = null, camLook = null, camFov = 62, camReady = false;
   var camBias = 0, camBiasTarget = 0, camBiasT = 0;
   var camDbg = { dist: 0, height: 0, zoom: 0 };
-  var running = false, quietUntil = 0, lastTs = 0, acc = 0;
-  var STEP = 1 / 120;   // 서브스텝 120Hz + 스윕 충돌이라 한 스텝 이동(최대 0.27유닛)이 장애물을 건너뛰지 않는다
+  var running = false, quietUntil = 0, lastTs = 0, acc = 0, paused = false;
+  var MATS = null, CANMAT = null;
 
   function busy() { return phase === "count" || phase === "run"; }
 
@@ -154,7 +170,6 @@
       var t = trackCurve.getTangentAt(s).normalize();
       var r = new T.Vector3().crossVectors(t, up).normalize();
       var u = new T.Vector3().crossVectors(r, t).normalize();
-      // 곡률(좌우 휘어짐) 계산
       var sPrev = Math.max(0, s - 0.01), sNext = Math.min(1, s + 0.01);
       var t1 = trackCurve.getTangentAt(sPrev), t2 = trackCurve.getTangentAt(sNext);
       var curv = t2.clone().sub(t1).dot(r) / ((sNext - sPrev) * trackLen);
@@ -192,13 +207,16 @@
     var t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
   }
 
+  function quatOf(f) { return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(f.r, f.t, f.u)); }
+  function cq(q) { return new CANNON.Quaternion(q.x, q.y, q.z, q.w); }
+  function cv3(v) { return new CANNON.Vec3(v.x, v.y, v.z); }
+  function worldAt(s, lat, h) { var f = sampleFrame(s); return f.p.clone().addScaledVector(f.r, lat).addScaledVector(f.u, h); }
+
   function buildTrackGeometry() {
     var T = THREE;
     var root = new T.Group();
-    // 트랙 바닥 메쉬
     var pos = [], uvs = [], idx = [];
     var railLPos = [], railRPos = [], railIdx = [];
-    var rh = 1.15;
     for (var i = 0; i <= SAMPLES; i++) {
       var f = frames[i];
       var pL = f.p.clone().addScaledVector(f.r, -HW);
@@ -206,8 +224,8 @@
       pos.push(pL.x, pL.y, pL.z, pR.x, pR.y, pR.z);
       uvs.push(0, f.s * 76, 1, f.s * 76);
 
-      var pLT = pL.clone().addScaledVector(f.u, rh);
-      var pRT = pR.clone().addScaledVector(f.u, rh);
+      var pLT = pL.clone().addScaledVector(f.u, VIS_RAIL);
+      var pRT = pR.clone().addScaledVector(f.u, VIS_RAIL);
       railLPos.push(pL.x, pL.y, pL.z, pLT.x, pLT.y, pLT.z);
       railRPos.push(pR.x, pR.y, pR.z, pRT.x, pRT.y, pRT.z);
 
@@ -236,7 +254,7 @@
     trackMesh.receiveShadow = true;
     root.add(trackMesh);
 
-    var railMat = new T.MeshPhysicalMaterial({ color: "#cbd3dc", roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.85, side: T.DoubleSide });
+    var railMat = new T.MeshPhysicalMaterial({ color: "#b9cbe0", roughness: 0.18, metalness: 0.15, transparent: true, opacity: 0.62, side: T.DoubleSide });
     [railLPos, railRPos].forEach(function (rp) {
       var g = new T.BufferGeometry();
       g.setAttribute("position", new T.Float32BufferAttribute(rp, 3));
@@ -253,7 +271,7 @@
     gateMesh.lookAt(sf.p.clone().add(sf.t));
     root.add(gateMesh);
 
-    // 결승선 체크 무늬 + 아치
+    // 결승선 체크 무늬
     var ff = sampleFrame(FIN_S);
     var finTex = canvasTex(512, 64, function (g) {
       for (var i = 0; i < 16; i++) for (var j = 0; j < 2; j++) {
@@ -267,30 +285,30 @@
     finPlane.quaternion.setFromRotationMatrix(m4);
     root.add(finPlane);
 
-    // 중간 게이트 아치들 (장애물 사이 빈 구간: 시각적 속도감)
+    // 중간 게이트 아치들 (시각적 속도감)
     var archS = [0.064, 0.088, 0.122, 0.162, 0.206, 0.250, 0.290, 0.330, 0.386, 0.424, 0.470, 0.504,
       0.546, 0.584, 0.622, 0.654, 0.692, 0.722, 0.754, 0.784, 0.816, 0.854, 0.884, 0.918, 0.948];
     var archCols = ["#3182f6", "#7048e8", "#15c47e", "#fe9800", "#f04452", "#18a5a5", "#a234c7"];
-    archS.forEach(function (gs, idx) {
+    archS.forEach(function (gs, idx2) {
       var gf = sampleFrame(gs);
-      var arch = new T.Mesh(new T.TorusGeometry(HW + 0.3, 0.2, 8, 28, Math.PI), new T.MeshStandardMaterial({ color: archCols[idx % archCols.length], roughness: 0.3 }));
+      var arch = new T.Mesh(new T.TorusGeometry(HW + 0.3, 0.2, 8, 28, Math.PI), new T.MeshStandardMaterial({ color: archCols[idx2 % archCols.length], roughness: 0.3 }));
       arch.position.copy(gf.p);
-      var an = new T.Vector3().crossVectors(gf.r, gf.u).normalize();   // 정규 직교 기저(반사 없음)
+      var an = new T.Vector3().crossVectors(gf.r, gf.u).normalize();
       arch.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(gf.r, gf.u, an));
       root.add(arch);
     });
 
-    // 트랙 아래로 깔린 구름바다: 비어 보이던 배경에 깊이감을 준다 (인스턴스 1회 드로우)
+    // 트랙 아래로 깔린 구름바다
     var CLOUDS = 40, PER = 5;
     var cloudGeo = new T.IcosahedronGeometry(1, 2);
-    var cloudMat = new T.MeshStandardMaterial({ color: "#ffffff", roughness: 1, metalness: 0, emissive: "#eaf2ff", emissiveIntensity: 0.45, flatShading: false });
+    var cloudMat = new T.MeshStandardMaterial({ color: "#ffffff", roughness: 1, metalness: 0, emissive: "#eaf2ff", emissiveIntensity: 0.45 });
     var cinst = new T.InstancedMesh(cloudGeo, cloudMat, CLOUDS * PER);
     var mtxC = new T.Matrix4(), qC = new T.Quaternion(), scC = new T.Vector3(), posC = new T.Vector3(), eC = new T.Euler();
     var kc = 0;
     for (var ci = 0; ci < CLOUDS; ci++) {
       var cf = sampleFrame(rand());
       var side = rand() < 0.5 ? -1 : 1;
-      var high = ci % 3 === 0;   // 멀리 높이 뜬 구름: 비어 보이는 하늘도 채운다
+      var high = ci % 3 === 0;
       var off = high ? 95 + rand() * 200 : 34 + rand() * 130;
       var drop = high ? -(26 + rand() * 85) : 42 + rand() * 70;
       var bx = cf.p.x + cf.r.x * side * off + cf.t.x * (rand() - 0.5) * 50;
@@ -313,80 +331,162 @@
     scene.add(root);
   }
 
+  // ---------------------------------------------------------------- 물리 세계
+  function initWorld() {
+    world = new CANNON.World({ gravity: new CANNON.Vec3(0, GRAV, 0), allowSleep: true });
+    world.broadphase = new CANNON.SAPBroadphase(world);
+    world.broadphase.axisIndex = 2;        // 트랙은 z축으로 길게 뻗어 있어 z 정렬이 가장 빠르다
+    // cannon-es 기본 SAP는 정적 바디-정적 바디 쌍에서 continue를 해 z 정렬 이점을 잃고 O(n²)가 된다.
+    // 바운드 검사를 먼저 해서 끊으면(같은 결과) 정적 트랙 900개가 있어도 쌍 찾기가 빠르다.
+    var bp = world.broadphase;
+    bp.collisionPairs = function (w, p1, p2) {
+      var L = this.axisList, N = L.length, ax = this.axisIndex;
+      if (this.dirty) { this.sortList(); this.dirty = false; }
+      for (var i = 0; i < N; i++) {
+        var bi = L[i];
+        for (var j = i + 1; j < N; j++) {
+          var bj = L[j];
+          if (!CANNON.SAPBroadphase.checkBounds(bi, bj, ax)) break;
+          if (!this.needBroadphaseCollision(bi, bj)) continue;
+          this.intersectionTest(bi, bj, p1, p2);
+        }
+      }
+    };
+    world.solver.iterations = 14;
+    world.solver.tolerance = 0.001;
+    world.defaultContactMaterial.contactEquationStiffness = 2e7;
+    world.defaultContactMaterial.contactEquationRelaxation = 3;
+
+    // cannon-es 의 ArrayCollisionMatrix 는 바디 수의 제곱 크기 배열을 매 스텝 0으로 지운다.
+    // 트랙 정적 바디가 많으면(1000개) 한 스텝에 50만 칸을 지우느라 물리가 느려진다.
+    // 실제로 접촉한 칸만 기억했다가 지우도록 바꾼다(동작 결과는 같다).
+    var ACM = world.collisionMatrix.constructor;
+    ACM.prototype.setNumObjects = function (n) {
+      var need = (n * (n - 1)) >> 1;
+      if (this.matrix.length < need) this.matrix.length = need;
+    };
+    ACM.prototype.set = function (bi, bj, value) {
+      var i = bi.index, j = bj.index;
+      if (j > i) { var t = j; j = i; i = t; }
+      var k = (i * (i + 1) >> 1) + j - 1;
+      this.matrix[k] = value ? 1 : 0;
+      if (value) (this._used || (this._used = [])).push(k);
+    };
+    ACM.prototype.reset = function () {
+      var m = this.matrix, u = this._used;
+      if (u) { for (var k = 0; k < u.length; k++) m[u[k]] = 0; u.length = 0; }
+    };
+
+    CANMAT = {
+      ground: new CANNON.Material("ground"),
+      rail: new CANNON.Material("rail"),
+      obs: new CANNON.Material("obs"),
+      ball: new CANNON.Material("ball")
+    };
+    world.addContactMaterial(new CANNON.ContactMaterial(CANMAT.ground, CANMAT.ball, { friction: 0.5, restitution: 0.1 }));
+    // 벽·장애물은 튕겨 되돌리기보다 스쳐 흘러가게(마찰 낮게, 반발 낮게): 구슬이 멈춰 서지 않는다
+    world.addContactMaterial(new CANNON.ContactMaterial(CANMAT.rail, CANMAT.ball, { friction: 0.08, restitution: 0.3 }));
+    world.addContactMaterial(new CANNON.ContactMaterial(CANMAT.obs, CANMAT.ball, { friction: 0.16, restitution: 0.32 }));
+    world.addContactMaterial(new CANNON.ContactMaterial(CANMAT.ball, CANMAT.ball, { friction: 0.1, restitution: 0.2 }));
+
+    buildTrackBodies();
+  }
+
+  function addStaticBox(pos, q, hx, hy, hz, mat, group) {
+    var b = new CANNON.Body({
+      mass: 0, type: CANNON.Body.STATIC, material: mat,
+      shape: new CANNON.Box(new CANNON.Vec3(hx, hy, hz)),
+      position: cv3(pos), quaternion: cq(q),
+      collisionFilterGroup: group == null ? G_TRACK : group,
+      collisionFilterMask: -1
+    });
+    world.addBody(b);
+    return b;
+  }
+
+  function buildTrackBodies() {
+    var seg = 300;
+    var segLen = trackLen / seg;
+    for (var i = 0; i < seg; i++) {
+      var s = (i + 0.5) / seg;
+      var f = sampleFrame(s);
+      var q = quatOf(f);
+      var p = f.p.clone().addScaledVector(f.u, -0.6);
+      // 바닥은 두껍고 넓게: 눌린 구슬이 뚫고 내려가지 않게, 레일 밖으로 밀려도 떨어지지 않게
+      trackBodies.push(addStaticBox(p, q, HW + 2.2, segLen * 0.56, 0.6, CANMAT.ground, G_TRACK));
+      [-1, 1].forEach(function (side) {
+        // 두꺼운 가드레일: 30명이 한 곳에 몰려도 구슬이 벽을 뚫고 나가지 않는다
+        var rp = f.p.clone().addScaledVector(f.r, side * (HW + 0.75)).addScaledVector(f.u, RAIL_H / 2);
+        trackBodies.push(addStaticBox(rp, q, 0.6, segLen * 0.56, RAIL_H / 2, CANMAT.rail, G_TRACK));
+      });
+    }
+    // 출발 뒤 벽 / 결승 뒤 벽 (구슬이 트랙 끝으로 흘러내리지 않게)
+    [[0.0005, 0], [0.9995, 0]].forEach(function (w) {
+      var f = sampleFrame(w[0]);
+      var q = quatOf(f);
+      var p = f.p.clone().addScaledVector(f.u, RAIL_H / 2);
+      trackBodies.push(addStaticBox(p, q, HW + 0.7, 0.5, 2.6, CANMAT.rail, G_WALL));
+    });
+  }
+
   // ---------------------------------------------------------------- 장애물 코스 설계
   // 순수 물리 장애물만 쓴다(가속 발판·순간 이동·함정 없음). 구간마다 다른 리듬이 번갈아 나오게:
   // 지그재그 깔때기 → 핀볼 숲 → 진자 해머 → 분기 레인 → 시소 → 계단 턱 → 회전 톱니(2·3날) →
   // 대각 바운스 월 → 프레스 → 분기 레인(롤러) → 스윙 도어 → 롱 스위퍼 → 해머+게이트 →
   // 점프 캐년 → 롤러 볼더 → 3레인 깔때기 → 시소+톱니 → 핀+둔덕 → 프레스 골목 → 도어+롤러 →
   // 분기 레인(해머) → 파이널 게이트 → 피날레
-  var RT = 0.44; // 벽 두께(충돌 판정 기준)
+  var RT = 0.44;
 
   function buildCourse() {
-    var obs = [], trig = [];
-    var L = trackLen;
-    var R = HW - 0.1;      // 벽이 레일에 닿는 끝 (시각용)
-    var RR = HW - 1.5;     // 레일 쪽에 1.5 틈을 남긴 충돌용 끝 (막다른 주머니 없음)
+    var obs = [], L = trackLen;
+    var R = HW - 0.1;
+    var RR = HW - 0.25;   // 벽 끝을 레일까지 붙여 좁은 틈(구슬 끼임)을 만들지 않는다
 
     function add(o) {
-      var pad = o.pad == null ? 3.0 : o.pad;
       o.sMin = o.sMin == null ? o.s : o.sMin;
       o.sMax = o.sMax == null ? o.s : o.sMax;
-      o.xMin = o.sMin * L - pad;
-      o.xMax = o.sMax * L + pad;
-      o.pr = []; o.pn = 0;
       obs.push(o);
       return o;
     }
-    function pin(s, u, r) { return add({ k: "pin", s: s, x: s * L, u: u, r: r || 0.55, pad: 2.8 }); }
+    function pin(s, u, r) { return add({ k: "pin", s: s, u: u, r: r || 0.55 }); }
     function hammer(s, u, amp, arm, w, ph) {
-      return add({ k: "hammer", s: s, x: s * L, u: u, amp: amp, arm: arm, w: w, ph: ph == null ? rand() * 6.283 : ph, pad: 3.4 });
+      return add({ k: "hammer", s: s, u: u, amp: amp, arm: arm, w: w, ph: ph == null ? rand() * 6.283 : ph });
     }
     function rotor(s, u, len, arms, w, ph) {
-      return add({ k: "rotor", s: s, x: s * L, u: u, len: len, arms: arms || 1, w: w, ph: ph == null ? rand() * 6.283 : ph, pad: len * 0.5 + 1.6 });
+      return add({ k: "rotor", s: s, u: u, len: len, arms: arms || 1, w: w, ph: ph == null ? rand() * 6.283 : ph });
     }
     function seesaw(s, u, len, amp, w, ph) {
-      return add({ k: "seesaw", s: s, x: s * L, u: u, len: len, amp: amp, w: w, ph: ph == null ? rand() * 6.283 : ph, pad: len * 0.5 + 1.6 });
+      return add({ k: "seesaw", s: s, u: u, len: len, amp: amp, w: w, ph: ph == null ? rand() * 6.283 : ph });
     }
     function door(s, side, len, w, ph) {
-      return add({ k: "door", s: s, x: s * L, side: side, pu: side * (HW - 0.3), len: len, w: w, ph: ph == null ? rand() * 6.283 : ph, pad: len + 1.4 });
+      return add({ k: "door", s: s, side: side, pu: side * (HW - 0.3), len: len, w: w, ph: ph == null ? rand() * 6.283 : ph });
     }
     function gate(s, half, amp, w, ph) {
-      return add({ k: "gate", s: s, x: s * L, half: half, amp: amp, w: w, ph: ph == null ? rand() * 6.283 : ph, pad: HW + 1.6 });
+      return add({ k: "gate", s: s, half: half, amp: amp, w: w, ph: ph == null ? rand() * 6.283 : ph });
     }
     function block(s, u, w, amp, spd, ph) {
-      return add({ k: "block", s: s, x: s * L, u: u, w: w, amp: amp, spd: spd, ph: ph == null ? rand() * 6.283 : ph, pad: amp + w * 0.5 + 2.2 });
+      return add({ k: "block", s: s, u: u, w: w, amp: amp, spd: spd, ph: ph == null ? rand() * 6.283 : ph });
     }
     function roller(s, u, r, amp, spd, ph) {
-      return add({ k: "roller", s: s, x: s * L, u: u, r: r, amp: amp, spd: spd, ph: ph == null ? rand() * 6.283 : ph, pad: amp + r + 2.2 });
+      return add({ k: "roller", s: s, u: u, r: r, amp: amp, spd: spd, ph: ph == null ? rand() * 6.283 : ph });
     }
     function press(s, halfW, w, ph) {
-      return add({ k: "press", s: s, x: s * L, halfW: halfW, w: w, ph: ph == null ? rand() * 6.283 : ph, pad: halfW + 2.4 });
+      return add({ k: "press", s: s, halfW: halfW, w: w, ph: ph == null ? rand() * 6.283 : ph });
     }
     function wall(s1, u1, s2, u2, ht, th, mi) {
-      // 레일에 닿는 끝은 충돌용으로 RR까지만: 막다른 주머니를 만들지 않는다 (그림은 레일까지)
       var g1 = Math.abs(u1) > HW - 0.35 ? (u1 > 0 ? RR : -RR) : u1;
       var g2 = Math.abs(u2) > HW - 0.35 ? (u2 > 0 ? RR : -RR) : u2;
-      return add({ k: "wall", s1: s1, u1: g1, s2: s2, u2: g2, ht: ht || 1.5, th: th || RT, mi: !!mi,
-        x1: s1 * L, x2: s2 * L, vx1: s1 * L, vu1: u1, vx2: s2 * L, vu2: u2,
-        sMin: Math.min(s1, s2), sMax: Math.max(s1, s2), pad: 1.6 });
+      return add({ k: "wall", s1: s1, u1: u1, s2: s2, u2: u2, ht: ht || 1.5, th: th || RT, mi: !!mi,
+        g1: g1, g2: g2, sMin: Math.min(s1, s2), sMax: Math.max(s1, s2) });
     }
-    function hump(s, ph) {
-      var o = add({ k: "hump", s: s, x: s * L, u: 0, ph: ph == null ? rand() * 6.283 : ph, pad: 1.6 });
-      trig.push(o); return o;
-    }
-    function ramp(s, w) {
-      var o = add({ k: "ramp", s: s, x: s * L, u: 0, w: w, pad: 2.0 });
-      trig.push(o); return o;
-    }
-    function step(s, u0, u1, dir) {
-      var o = add({ k: "step", s: s, x: s * L, u0: u0, u1: u1, dir: dir || 1, pad: 1.6 });
-      trig.push(o); return o;
-    }
+    function hump(s, ph) { return add({ k: "hump", s: s, u: 0, ph: ph == null ? rand() * 6.283 : ph }); }
+    function ramp(s, w) { return add({ k: "ramp", s: s, u: 0, w: w }); }
+    function step(s, u0, u1, dir) { return add({ k: "step", s: s, u0: u0, u1: u1, dir: dir || 1 }); }
 
-    // 1. 지그재그 깔때기 (좌우로 감아 돌기)
+    // 1. 지그재그 깔때기
     wall(0.040, -R, 0.049, -1.8); wall(0.058, R, 0.067, 1.8); wall(0.076, -R, 0.085, -1.5);
 
-    // 2. 핀볼 숲 (불규칙 핀)
+    // 2. 핀볼 숲
     pin(0.093, -3.6, 0.5); pin(0.093, -0.4, 0.5); pin(0.093, 3.0, 0.5);
     pin(0.102, -2.0, 0.5); pin(0.102, 1.4, 0.5);
     pin(0.111, -3.2, 0.5); pin(0.111, 0.2, 0.55); pin(0.111, 3.4, 0.5);
@@ -395,41 +495,40 @@
     // 3. 진자 해머 3개 (엇박자)
     hammer(0.128, -1.0, 0.95, 4.2, 1.6); hammer(0.142, 1.2, 0.9, 4.0, 1.9); hammer(0.156, -1.4, 0.9, 4.1, 2.2);
 
-    // 4. 분기 레인 1: 가운데 섬으로 두 레인 (왼쪽엔 회전 날개, 오른쪽엔 핀)
-    // 섬 끝은 둥근 핀으로 덮어 정면 충돌로 멈추지 않게 한다
+    // 4. 분기 레인 1
     pin(0.177, 0, 0.6);
-    wall(0.177, 0, 0.199, 0, 1.7, 0.6, true);
+    wall(0.177, 0, 0.199, 0, 2.2, 0.6, true);
     rotor(0.190, -3.4, 2.8, 1, 2.6);
     pin(0.186, 2.6, 0.5); pin(0.196, 4.2, 0.45);
     pin(0.199, 0, 0.6);
 
-    // 5. 시소 회랑 (마주 보는 위상)
+    // 5. 시소 회랑
     seesaw(0.214, -2.0, 5.2, 0.5, 2.1); seesaw(0.232, 2.2, 5.2, 0.5, 2.3, Math.PI);
 
-    // 6. 계단 턱 + 둔덕 (좌우 번갈아 튀어 오르기)
+    // 6. 계단 턱 + 둔덕
     step(0.252, -HW, -0.6, 1); step(0.262, 0.2, HW, -1); step(0.272, -HW, -0.6, 1);
     hump(0.281);
 
     // 7. 회전 톱니 (십자 2날 → 3날 기어, 반대 회전)
     rotor(0.292, -2.4, 4.4, 2, 2.4); rotor(0.310, 2.4, 4.4, 3, -2.0);
 
-    // 8. 대각선 바운스 월 (레일→중앙, 튕겨 반대편으로)
+    // 8. 대각선 바운스 월
     wall(0.334, -R, 0.352, 1.4);
     pin(0.358, 2.6, 0.8);
     wall(0.366, R, 0.380, -1.4);
     pin(0.386, -3.4, 0.55);
 
-    // 9. 프레스 (위에서 찍어 내려 측면으로 밀어냄)
-    press(0.396, 2.0, 1.7); press(0.414, 2.0, 2.1, 2.2);
+    // 9. 프레스
+    press(0.396, 2.0, 0.55); press(0.414, 2.0, 0.62, 2.2);
 
-    // 10. 분기 레인 2 (레인마다 롤러 / 핀)
+    // 10. 분기 레인 2
     pin(0.435, 0, 0.6);
-    wall(0.435, 0, 0.455, 0, 1.7, 0.6, true);
+    wall(0.435, 0, 0.455, 0, 2.2, 0.6, true);
     roller(0.445, -3.2, 0.65, 1.1, 1.6);
     pin(0.440, 2.4, 0.5); pin(0.450, 3.8, 0.45);
     pin(0.455, 0, 0.6);
 
-    // 11. 스윙 도어 (레일에 걸린 문이 열리고 닫힘)
+    // 11. 스윙 도어
     door(0.474, -1, 5.0, 1.5); door(0.492, 1, 5.0, 1.7, 2.4);
 
     // 12. 핀 격자 + 롱 스위퍼
@@ -439,17 +538,17 @@
     // 13. 해머 + 슬라이딩 게이트
     hammer(0.550, 1.0, 0.95, 4.4, 2.0); gate(0.568, 2.5, 2.6, 3.1); hammer(0.580, -1.0, 0.85, 4.0, 2.3);
 
-    // 14. 점프 캐년 (램프로 낮은 벽을 넘거나, 옆 틈으로 빠져나가기)
+    // 14. 점프 캐년
     ramp(0.590, 7.2);
     wall(0.601, -2.0, 0.601, 2.0, 0.5, 0.4);
     pin(0.601, -2.0, 0.34); pin(0.601, 2.0, 0.34);
     pin(0.612, -4.2, 0.5); pin(0.612, 4.2, 0.5);
 
-    // 15. 롤러 볼더 (큰 구가 좌우로 굴러온다)
+    // 15. 롤러 볼더
     roller(0.630, 0, 0.95, 3.2, 1.15);
     pin(0.644, -3.6, 0.5); pin(0.644, 3.6, 0.5);
 
-    // 16. 좁아지는 다리 (양쪽 레일에서 조여드는 깔때기 + 핀)
+    // 16. 좁아지는 다리
     wall(0.660, -R, 0.679, -2.3, 1.2, 0.45);
     wall(0.660, R, 0.679, 2.3, 1.2, 0.45);
     pin(0.679, -2.3, 0.44); pin(0.679, 2.3, 0.44);
@@ -463,23 +562,23 @@
     hump(0.748);
 
     // 19. 프레스 + 슬라이딩 블록
-    press(0.758, 1.8, 2.4); block(0.774, 0, 2.6, 2.4, 2.0);
+    press(0.758, 1.8, 0.6); block(0.774, 0, 2.6, 2.4, 2.0);
 
     // 20. 도어 + 롤러
     door(0.788, -1, 5.0, 2.0); roller(0.804, 0, 0.7, 2.2, 1.9);
 
-    // 21. 분기 레인 3 (갈림 직전에 진자 해머, 레인 안엔 회전 날개와 핀)
+    // 21. 분기 레인 3
     hammer(0.818, 0, 0.9, 4.0, 2.2);
     pin(0.826, 0, 0.6);
-    wall(0.826, 0, 0.846, 0, 1.7, 0.6, true);
+    wall(0.826, 0, 0.846, 0, 2.2, 0.6, true);
     rotor(0.836, -3.3, 2.4, 1, -2.6);
     pin(0.832, 2.6, 0.5); pin(0.842, 4.0, 0.45);
     pin(0.846, 0, 0.6);
 
-    // 22. 파이널 게이트 (두 개의 좁아지는 문)
+    // 22. 파이널 게이트
     gate(0.860, 2.2, 2.5, 3.2); gate(0.876, 2.0, 2.4, 3.6, 1.1);
 
-    // 23. 피날레: 둔덕 + 핀 + 계단
+    // 23. 피날레
     hump(0.888);
     pin(0.898, -2.2, 0.5); pin(0.898, 2.2, 0.5);
     step(0.908, -HW, HW, 1);
@@ -487,67 +586,62 @@
     seesaw(0.928, 0, 5.4, 0.5, 2.2);
     hammer(0.942, 0, 0.9, 4.2, 2.2, 1.4);
 
-    return { obs: obs, trig: trig };
+    return obs;
   }
 
   function createSim() {
     var n = names.length;
-    var R = n <= 8 ? 0.52 : n <= 16 ? 0.45 : 0.38;
+    var R = n <= 8 ? 0.5 : n <= 16 ? 0.44 : 0.37;
     var order = G.shuffle(names.map(function (_, i) { return i; }));
     var balls = [];
-    var colsN = Math.max(3, Math.floor((HW * 1.7) / (R * 2.4)));
+    var colsN = Math.max(2, Math.floor((HW * 1.6) / (R * 2.5)));
+    var colW = (HW * 1.4) / colsN;
     order.forEach(function (who, k) {
       var colIdx = k % colsN, rowIdx = Math.floor(k / colsN);
-      var u = -HW * 0.7 + (colIdx + 0.5) * ((HW * 1.4) / colsN) + (rand() - 0.5) * 0.2;
-      var s = START_S - rowIdx * 0.005 - rand() * 0.001;
-      balls.push({ who: who, name: names[who], col: cols[who], s: s, u: u, h: 0, vs: 0, vu: 0, vh: 0, R: R, done: false, place: 0, time: 0,
-        progS: s, progT: 0, slowT: 0, hitT: {} });
+      var u = -HW * 0.7 + (colIdx + 0.5) * colW;
+      var s = START_S - 0.004 - rowIdx * ((R * 3.0) / trackLen);
+      balls.push({
+        who: who, name: names[who], col: cols[who], R: R,
+        s: s, u: u, h: 0, vs: 0, vu: 0, body: null, f: null, idx: 0,
+        done: false, place: 0, time: 0, progS: s, progT: 0, stuckN: 0, safeS: s, safeU: u,
+        lastHit: null, hitT: {}
+      });
     });
-
-    var course = buildCourse();
-    return { balls: balls, obs: course.obs, trig: course.trig, finished: [], started: false, t: 0,
-      hitCount: {} };
+    return { balls: balls, obs: buildCourse(), finished: [], started: false, t: 0, hitCount: {}, respawns: [] };
   }
 
-  // ---------------------------------------------------------------- 장애물 메쉬
-  var MAT = {};
+  // ---------------------------------------------------------------- 장애물 메쉬 재질
   function mats() {
     var T = THREE;
-    if (MAT.ready) return MAT;
-    MAT.hammerHead = new T.MeshPhysicalMaterial({ color: "#f04452", roughness: 0.25, clearcoat: 0.9 });
-    MAT.hammerArm = new T.MeshStandardMaterial({ color: "#8b95a1", metalness: 0.7, roughness: 0.35 });
-    MAT.hub = new T.MeshStandardMaterial({ color: "#4e5968", metalness: 0.7, roughness: 0.3 });
-    MAT.barA = new T.MeshPhysicalMaterial({ color: "#7048e8", roughness: 0.25, clearcoat: 0.8 });
-    MAT.barB = new T.MeshPhysicalMaterial({ color: "#15c47e", roughness: 0.25, clearcoat: 0.8 });
-    MAT.bumper = new T.MeshPhysicalMaterial({ color: "#ff5c8d", roughness: 0.25, clearcoat: 1 });
-    MAT.wall = new T.MeshPhysicalMaterial({ color: "#ffb020", roughness: 0.35, clearcoat: 0.5 });
-    MAT.island = new T.MeshPhysicalMaterial({ color: "#4dabf7", roughness: 0.3, clearcoat: 0.6 });
-    MAT.block = new T.MeshPhysicalMaterial({ color: "#fe9800", roughness: 0.3, clearcoat: 0.7 });
-    MAT.ramp = new T.MeshPhysicalMaterial({ color: "#ff9500", roughness: 0.35, clearcoat: 0.6 });
-    MAT.wave = new T.MeshPhysicalMaterial({ color: "#74c0fc", roughness: 0.35, clearcoat: 0.5 });
-    MAT.plank = new T.MeshPhysicalMaterial({ color: "#12b886", roughness: 0.3, clearcoat: 0.7 });
-    MAT.door = new T.MeshPhysicalMaterial({ color: "#9775fa", roughness: 0.3, clearcoat: 0.7 });
-    MAT.press = new T.MeshPhysicalMaterial({ color: "#ff8787", roughness: 0.3, clearcoat: 0.6 });
-    MAT.roller = new T.MeshPhysicalMaterial({ color: "#adb5bd", roughness: 0.45, metalness: 0.2, clearcoat: 0.5 });
-    MAT.step = new T.MeshPhysicalMaterial({ color: "#f59f00", roughness: 0.35, clearcoat: 0.5 });
-    MAT.gate = new T.MeshPhysicalMaterial({
+    if (MATS) return MATS;
+    MATS = {};
+    MATS.hammerHead = new T.MeshPhysicalMaterial({ color: "#f04452", roughness: 0.25, clearcoat: 0.9 });
+    MATS.hammerArm = new T.MeshStandardMaterial({ color: "#8b95a1", metalness: 0.7, roughness: 0.35 });
+    MATS.hub = new T.MeshStandardMaterial({ color: "#4e5968", metalness: 0.7, roughness: 0.3 });
+    MATS.barA = new T.MeshPhysicalMaterial({ color: "#7048e8", roughness: 0.25, clearcoat: 0.8 });
+    MATS.barB = new T.MeshPhysicalMaterial({ color: "#15c47e", roughness: 0.25, clearcoat: 0.8 });
+    MATS.bumper = new T.MeshPhysicalMaterial({ color: "#ff5c8d", roughness: 0.25, clearcoat: 1 });
+    MATS.wall = new T.MeshPhysicalMaterial({ color: "#ffb020", roughness: 0.35, clearcoat: 0.5 });
+    MATS.island = new T.MeshPhysicalMaterial({ color: "#4dabf7", roughness: 0.3, clearcoat: 0.6 });
+    MATS.block = new T.MeshPhysicalMaterial({ color: "#fe9800", roughness: 0.3, clearcoat: 0.7 });
+    MATS.ramp = new T.MeshPhysicalMaterial({ color: "#ff9500", roughness: 0.35, clearcoat: 0.6 });
+    MATS.wave = new T.MeshPhysicalMaterial({ color: "#74c0fc", roughness: 0.35, clearcoat: 0.5 });
+    MATS.plank = new T.MeshPhysicalMaterial({ color: "#12b886", roughness: 0.3, clearcoat: 0.7 });
+    MATS.door = new T.MeshPhysicalMaterial({ color: "#9775fa", roughness: 0.3, clearcoat: 0.7 });
+    MATS.press = new T.MeshPhysicalMaterial({ color: "#ff8787", roughness: 0.3, clearcoat: 0.6 });
+    MATS.roller = new T.MeshPhysicalMaterial({ color: "#adb5bd", roughness: 0.45, metalness: 0.2, clearcoat: 0.5 });
+    MATS.step = new T.MeshPhysicalMaterial({ color: "#f59f00", roughness: 0.35, clearcoat: 0.5 });
+    MATS.gate = new T.MeshPhysicalMaterial({
       map: canvasTex(64, 64, function (g, w, h) {
         g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h);
         g.fillStyle = "#f04452";
         for (var i = -2; i < 4; i++) { g.save(); g.translate(i * 20, 0); g.rotate(-0.5); g.fillRect(0, -20, 10, 110); g.restore(); }
       }), roughness: 0.35, clearcoat: 0.5
     });
-    MAT.ready = true;
-    return MAT;
-  }
-
-  // 트랙 밀착 좌표계: X = 트랙 가로(r), Y = 진행 방향(t), Z = 위(u). 여기서 rotateZ 가 트랙 평면 회전.
-  function planeQ(f) {
-    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(f.r, f.t, f.u));
+    return MATS;
   }
   function upGeo(geo) { geo.rotateX(Math.PI / 2); return geo; }   // 원기둥 축 Y → Z(위)
 
-  // 화면 다시 만들 때 GPU 자원 반납 (레이스를 여러 번 돌려도 메모리가 쌓이지 않게)
   function disposeGeo(root, withMat) {
     if (!root) return;
     root.traverse(function (o) {
@@ -559,552 +653,526 @@
     });
   }
 
-  function rebuildMeshes() {
-    if (!THREE || !scene || !sim) return;
+  // ---------------------------------------------------------------- 장애물: 그림 + 물리 바디
+  function kinBody(pos, q) {
+    var b = new CANNON.Body({
+      mass: 0, type: CANNON.Body.KINEMATIC, material: CANMAT.obs,
+      position: cv3(pos), quaternion: cq(q),
+      collisionFilterGroup: G_OBS, collisionFilterMask: G_BALL | G_DONE
+    });
+    world.addBody(b);
+    simBodies.push(b);
+    return b;
+  }
+  function staticObs(pos, q, shape, offset) {
+    var b = new CANNON.Body({
+      mass: 0, type: CANNON.Body.STATIC, material: CANMAT.obs,
+      position: cv3(pos), quaternion: cq(q),
+      collisionFilterGroup: G_OBS, collisionFilterMask: G_BALL | G_DONE
+    });
+    b.addShape(shape, offset ? new CANNON.Vec3(offset.x, offset.y, offset.z) : undefined);
+    world.addBody(b);
+    simBodies.push(b);
+    return b;
+  }
+  function boxShape(hx, hy, hz) { return new CANNON.Box(new CANNON.Vec3(hx, hy, hz)); }
+
+  function buildObstacle(o) {
     var T = THREE, M = mats();
-    obsMeshes.forEach(function (o) { scene.remove(o.mesh); disposeGeo(o.mesh, false); });
-    ballMeshes.forEach(function (o) { scene.remove(o.mesh); disposeGeo(o.mesh, true); });
-    obsMeshes = []; ballMeshes = [];
+    var f = sampleFrame(o.s != null ? o.s : (o.s1 + o.s2) / 2);
+    var q = quatOf(f);
+    var mesh = null, extra = null, body = null;
 
-    sim.obs.forEach(function (o) {
-      var f = sampleFrame(o.s != null ? o.s : (o.s1 + o.s2) / 2);
-      var mesh = null, extra = null, base = null;
+    if (o.k === "pin") {
+      mesh = new T.Mesh(upGeo(new T.CylinderGeometry(o.r, o.r * 1.04, 1.02, o.r < 0.6 ? 14 : 24)), M.bumper);
+      mesh.position.copy(worldAt(o.s, o.u, 0.51));
+      mesh.quaternion.copy(q);
+      mesh.castShadow = true;
+      body = staticObs(worldAt(o.s, o.u, o.r), q, new CANNON.Sphere(o.r));
 
-      if (o.k === "pin") {
-        mesh = new T.Mesh(upGeo(new T.CylinderGeometry(o.r, o.r * 1.04, 1.02, o.r < 0.6 ? 14 : 24)), M.bumper);
-        mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, 0.51);
-        mesh.quaternion.copy(planeQ(f));
-        mesh.castShadow = true;
+    } else if (o.k === "hammer") {
+      var pivotY = o.arm + 1.5;
+      mesh = new T.Group();
+      var arm = new T.Mesh(upGeo(new T.CylinderGeometry(0.11, 0.11, o.arm, 10)), M.hammerArm);
+      arm.position.z = -o.arm / 2;
+      var head = new T.Mesh(new T.CylinderGeometry(0.8, 0.8, 1.25, 20), M.hammerHead);
+      head.rotation.z = Math.PI / 2;
+      head.position.z = -o.arm;
+      var cap = new T.Mesh(upGeo(new T.CylinderGeometry(0.6, 0.6, 0.16, 14)), M.hub);
+      cap.position.set(0.64, 0, -o.arm);
+      var cap2 = cap.clone(); cap2.position.x = -0.64;
+      var mount = new T.Mesh(new T.BoxGeometry(0.6, 0.6, 0.5), M.hub);
+      mount.position.z = 0.12;
+      mesh.add(arm, head, cap, cap2, mount);
+      var hp = worldAt(o.s, o.u, pivotY);
+      mesh.position.copy(hp);
+      mesh.quaternion.copy(q);
+      extra = { q: q.clone() };
+      body = kinBody(hp, q);
+      body.addShape(new CANNON.Sphere(0.84), new CANNON.Vec3(0, 0, -o.arm));
+      body.addShape(boxShape(0.14, 0.14, o.arm / 2), new CANNON.Vec3(0, 0, -o.arm / 2));
 
-      } else if (o.k === "hammer") {
-        var pivotY = o.arm + 1.5;
-        mesh = new T.Group();
-        var arm = new T.Mesh(upGeo(new T.CylinderGeometry(0.11, 0.11, o.arm, 10)), M.hammerArm);
-        arm.position.z = -o.arm / 2;
-        var head = new T.Mesh(new T.CylinderGeometry(0.8, 0.8, 1.25, 20), M.hammerHead);
-        head.rotation.z = Math.PI / 2;  // 축 → 로컬 X(가로)
-        head.position.z = -o.arm;
-        var cap = new T.Mesh(upGeo(new T.CylinderGeometry(0.6, 0.6, 0.16, 14)), M.hub);
-        cap.position.set(0.64, 0, -o.arm);
-        var cap2 = cap.clone(); cap2.position.x = -0.64;
-        var mount = new T.Mesh(new T.BoxGeometry(0.6, 0.6, 0.5), M.hub);
-        mount.position.z = 0.12;
-        mesh.add(arm, head, cap, cap2, mount);
-        mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, pivotY);
-        mesh.quaternion.copy(planeQ(f));
-        extra = { q: mesh.quaternion.clone() };
-
-      } else if (o.k === "rotor") {
-        mesh = new T.Group();
-        var hub = new T.Mesh(upGeo(new T.CylinderGeometry(0.5, 0.5, 1.15, 16)), M.hub);
-        hub.position.z = 0.52;
-        mesh.add(hub);
-        for (var ai = 0; ai < o.arms; ai++) {
-          var aAng = ai * Math.PI / o.arms;
-          var ca = Math.cos(aAng), sa = Math.sin(aAng);
-          var ab = new T.Mesh(new T.BoxGeometry(o.len, 0.52, 0.34), ai % 2 ? M.barB : M.barA);
-          ab.position.z = 0.58;
-          ab.rotation.z = aAng;
-          var tA = new T.Mesh(new T.BoxGeometry(0.5, 0.7, 0.52), M.block);
-          tA.position.set(ca * (o.len / 2 - 0.22), sa * (o.len / 2 - 0.22), 0.58);
-          tA.rotation.z = aAng;
-          var tB = new T.Mesh(new T.BoxGeometry(0.5, 0.7, 0.52), M.block);
-          tB.position.set(-ca * (o.len / 2 - 0.22), -sa * (o.len / 2 - 0.22), 0.58);
-          tB.rotation.z = aAng;
-          mesh.add(ab, tA, tB);
-        }
-        mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, 0.02);
-        mesh.quaternion.copy(planeQ(f));
-        extra = { q: mesh.quaternion.clone() };
-
-      } else if (o.k === "seesaw") {
-        mesh = new T.Group();
-        var plank = new T.Mesh(new T.BoxGeometry(o.len, 0.5, 0.28), M.plank);
-        plank.position.z = 0.42;
-        var pv = new T.Mesh(upGeo(new T.CylinderGeometry(0.26, 0.26, 0.72, 12)), M.hub);
-        pv.position.z = 0.36;
-        var base2 = new T.Mesh(new T.BoxGeometry(1.5, 1.1, 0.14), M.hub);
-        base2.position.z = 0.06;
-        mesh.add(plank, pv, base2);
-        mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, 0.02);
-        mesh.quaternion.copy(planeQ(f));
-        extra = { q: mesh.quaternion.clone() };
-
-      } else if (o.k === "door") {
-        mesh = new T.Group();
-        var post = new T.Mesh(upGeo(new T.CylinderGeometry(0.18, 0.2, 1.35, 12)), M.hub);
-        post.position.z = 0.66;
-        var panel = new T.Mesh(new T.BoxGeometry(o.len, 0.3, 1.05), M.door);
-        panel.position.set(o.len / 2, 0, 0.62);
-        var hinge = new T.Mesh(upGeo(new T.CylinderGeometry(0.26, 0.26, 0.3, 10)), M.block);
-        hinge.position.z = 1.18;
-        mesh.add(post, panel, hinge);
-        mesh.position.copy(f.p).addScaledVector(f.r, o.pu);
-        mesh.quaternion.copy(planeQ(f));
-        extra = { q: mesh.quaternion.clone() };
-
-      } else if (o.k === "block") {
-        mesh = new T.Mesh(new T.BoxGeometry(o.w, 0.85, 1.05), M.block);
-        mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, 0.55);
-        mesh.quaternion.copy(planeQ(f));
-        mesh.castShadow = true;
-        extra = { f: f, base: mesh.position.clone() };
-
-      } else if (o.k === "roller") {
-        mesh = new T.Mesh(new T.IcosahedronGeometry(o.r, 2), M.roller);
-        mesh.position.copy(f.p).addScaledVector(f.r, o.u).addScaledVector(f.u, o.r);
-        mesh.quaternion.copy(planeQ(f));
-        mesh.castShadow = true;
-        extra = { f: f, base: mesh.position.clone() };
-
-      } else if (o.k === "press") {
-        mesh = new T.Group();
-        var postA = new T.Mesh(upGeo(new T.CylinderGeometry(0.16, 0.16, 3.3, 8)), M.hub);
-        postA.position.set(-(o.halfW + 0.42), 0, 1.65);
-        var postB = postA.clone(); postB.position.x = o.halfW + 0.42;
-        var beam = new T.Mesh(new T.BoxGeometry(2 * o.halfW + 1.3, 0.42, 0.42), M.hub);
-        beam.position.z = 3.3;
-        var plate = new T.Mesh(new T.BoxGeometry(2 * o.halfW, 1.0, 0.42), M.press);
-        plate.position.z = 0.21;
-        mesh.add(postA, postB, beam, plate);
-        mesh.position.copy(f.p).addScaledVector(f.u, 0.0);
-        mesh.quaternion.copy(planeQ(f));
-        extra = { plate: plate };
-
-      } else if (o.k === "gate") {
-        mesh = new T.Group();
-        var g1 = new T.Mesh(new T.BoxGeometry(1, 0.42, 1.0), M.gate);
-        var g2 = new T.Mesh(new T.BoxGeometry(1, 0.42, 1.0), M.gate);
-        mesh.add(g1, g2);
-        mesh.position.copy(f.p);
-        mesh.quaternion.copy(planeQ(f));
-        extra = { bars: [g1, g2] };
-
-      } else if (o.k === "hump") {
-        var geo = new T.CylinderGeometry(0.62, 0.62, HW * 2, 18);
-        geo.rotateZ(Math.PI / 2);   // 축 → 로컬 X(가로)
-        mesh = new T.Mesh(geo, M.wave);
-        mesh.position.copy(f.p).addScaledVector(f.u, 0.12);
-        mesh.quaternion.copy(planeQ(f));
-        extra = { base: mesh.position.clone() };
-
-      } else if (o.k === "ramp") {
-        mesh = new T.Mesh(new T.BoxGeometry(o.w, 2.5, 0.4), M.ramp);
-        mesh.position.copy(f.p).addScaledVector(f.u, 0.2);
-        mesh.quaternion.copy(planeQ(f));
-        mesh.rotateX(-0.26);   // 로컬 X(가로)축으로 기울여 앞을 lift
-
-      } else if (o.k === "step") {
-        var sc = (o.u0 + o.u1) / 2, sw = Math.abs(o.u1 - o.u0);
-        mesh = new T.Mesh(new T.BoxGeometry(sw, 0.34, 0.3), M.step);
-        mesh.position.copy(f.p).addScaledVector(f.r, sc).addScaledVector(f.u, 0.16);
-        mesh.quaternion.copy(planeQ(f));
-        mesh.rotateX(-0.22);
-
-      } else if (o.k === "wall") {
-        // 곡선을 따라가도록 잘게 나눠서 벽 메쉬 생성
-        var len = Math.hypot(o.vx2 - o.vx1, o.vu2 - o.vu1);
-        var nChunks = Math.max(1, Math.ceil(len / 7));
-        var mat = o.mi ? M.island : M.wall;
-        for (var ci = 0; ci < nChunks; ci++) {
-          var t0 = ci / nChunks, t1 = (ci + 1) / nChunks;
-          var xa = o.vx1 + (o.vx2 - o.vx1) * t0, ua = o.vu1 + (o.vu2 - o.vu1) * t0;
-          var xb = o.vx1 + (o.vx2 - o.vx1) * t1, ub = o.vu1 + (o.vu2 - o.vu1) * t1;
-          var sm = (xa + xb) / 2 / trackLen, um = (ua + ub) / 2;
-          var wf = sampleFrame(sm);
-          var dir = new T.Vector3().addScaledVector(wf.t, xb - xa).addScaledVector(wf.r, ub - ua).normalize();
-          var wm = new T.Mesh(new T.BoxGeometry(len / nChunks * 1.02, o.ht, o.th), mat);
-          wm.position.copy(wf.p).addScaledVector(wf.u, o.ht / 2).addScaledVector(wf.r, um);
-          wm.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(dir, wf.u, new T.Vector3().crossVectors(dir, wf.u).normalize()));
-          wm.castShadow = true;
-          scene.add(wm);
-          obsMeshes.push({ o: o, mesh: wm });
-        }
-        return;
+    } else if (o.k === "rotor") {
+      mesh = new T.Group();
+      var hub = new T.Mesh(upGeo(new T.CylinderGeometry(0.5, 0.5, 1.15, 16)), M.hub);
+      hub.position.z = 0.52;
+      mesh.add(hub);
+      for (var ai = 0; ai < o.arms; ai++) {
+        var aAng = ai * Math.PI / o.arms;
+        var ca = Math.cos(aAng), sa = Math.sin(aAng);
+        var ab = new T.Mesh(new T.BoxGeometry(o.len, 0.52, 0.34), ai % 2 ? M.barB : M.barA);
+        ab.position.z = 0.58;
+        ab.rotation.z = aAng;
+        var tA = new T.Mesh(new T.BoxGeometry(0.5, 0.7, 0.52), M.block);
+        tA.position.set(ca * (o.len / 2 - 0.22), sa * (o.len / 2 - 0.22), 0.58);
+        tA.rotation.z = aAng;
+        var tB = new T.Mesh(new T.BoxGeometry(0.5, 0.7, 0.52), M.block);
+        tB.position.set(-ca * (o.len / 2 - 0.22), -sa * (o.len / 2 - 0.22), 0.58);
+        tB.rotation.z = aAng;
+        mesh.add(ab, tA, tB);
+      }
+      var rp = worldAt(o.s, o.u, 0.02);
+      mesh.position.copy(rp);
+      mesh.quaternion.copy(q);
+      extra = { q: q.clone() };
+      body = kinBody(rp, q);
+      for (var aj = 0; aj < o.arms; aj++) {
+        var th0 = aj * Math.PI / o.arms;
+        var qa = new CANNON.Quaternion(0, 0, Math.sin(th0 / 2), Math.cos(th0 / 2));
+        body.addShape(boxShape(o.len / 2, 0.26, 0.17), new CANNON.Vec3(0, 0, 0.58), qa);
       }
 
-      if (!mesh) return;
-      scene.add(mesh);
-      obsMeshes.push({ o: o, mesh: mesh, extra: extra, base: base });
-    });
+    } else if (o.k === "seesaw") {
+      mesh = new T.Group();
+      var plank = new T.Mesh(new T.BoxGeometry(o.len, 0.5, 0.28), M.plank);
+      plank.position.z = 0.42;
+      var pv = new T.Mesh(upGeo(new T.CylinderGeometry(0.26, 0.26, 0.72, 12)), M.hub);
+      pv.position.z = 0.36;
+      var base2 = new T.Mesh(new T.BoxGeometry(1.5, 1.1, 0.14), M.hub);
+      base2.position.z = 0.06;
+      mesh.add(plank, pv, base2);
+      var sp = worldAt(o.s, o.u, 0.02);
+      mesh.position.copy(sp);
+      mesh.quaternion.copy(q);
+      extra = { q: q.clone(), worldUp: f.u.clone() };
+      body = kinBody(sp, q);
+      body.addShape(boxShape(o.len / 2, 0.25, 0.14), new CANNON.Vec3(0, 0, 0.42));
 
-    // 구슬 메쉬 생성
-    sim.balls.forEach(function (B) {
-      var tex = canvasTex(256, 128, function (g) {
-        g.fillStyle = B.col; g.fillRect(0, 0, 256, 128);
-        g.fillStyle = "rgba(255,255,255,0.9)"; g.fillRect(0, 4, 256, 7); g.fillRect(0, 117, 256, 7);
-        [64, 192].forEach(function (cx) {
-          g.beginPath(); g.arc(cx, 64, 28, 0, 6.2832); g.fillStyle = "#fff"; g.fill();
-          g.fillStyle = B.col; g.font = "800 34px Pretendard Variable,sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-          g.fillText(B.name.charAt(0), cx, 66);
-        });
-      });
-      var mesh = new T.Mesh(new T.SphereGeometry(B.R, 28, 20),
-        new T.MeshPhysicalMaterial({ map: tex, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.08 }));
+    } else if (o.k === "door") {
+      mesh = new T.Group();
+      var post = new T.Mesh(upGeo(new T.CylinderGeometry(0.18, 0.2, 1.35, 12)), M.hub);
+      post.position.z = 0.66;
+      var panel = new T.Mesh(new T.BoxGeometry(o.len, 0.3, 1.05), M.door);
+      panel.position.set(o.len / 2, 0, 0.62);
+      var hinge = new T.Mesh(upGeo(new T.CylinderGeometry(0.26, 0.26, 0.3, 10)), M.block);
+      hinge.position.z = 1.18;
+      mesh.add(post, panel, hinge);
+      var dp = worldAt(o.s, o.pu, 0);
+      mesh.position.copy(dp);
+      mesh.quaternion.copy(q);
+      extra = { q: q.clone() };
+      body = kinBody(dp, q);
+      body.addShape(boxShape(o.len / 2, 0.15, 0.52), new CANNON.Vec3(o.len / 2, 0, 0.62));
+
+    } else if (o.k === "block") {
+      mesh = new T.Mesh(new T.BoxGeometry(o.w, 0.85, 1.05), M.block);
+      mesh.position.copy(worldAt(o.s, o.u, 0.55));
+      mesh.quaternion.copy(q);
       mesh.castShadow = true;
-      scene.add(mesh);
-      ballMeshes.push({ B: B, mesh: mesh });
+      extra = { f: f, base: mesh.position.clone() };
+      body = kinBody(mesh.position, q);
+      body.addShape(boxShape(o.w / 2, 0.425, 0.525));
+      body._isBlock = true;
+      body._baseQ = q.clone();
+
+    } else if (o.k === "roller") {
+      mesh = new T.Mesh(new T.IcosahedronGeometry(o.r, 2), M.roller);
+      mesh.position.copy(worldAt(o.s, o.u, o.r));
+      mesh.quaternion.copy(q);
+      mesh.castShadow = true;
+      extra = { f: f, base: mesh.position.clone() };
+      body = kinBody(mesh.position, q);
+      body.addShape(new CANNON.Sphere(o.r));
+
+    } else if (o.k === "press") {
+      mesh = new T.Group();
+      var postA = new T.Mesh(upGeo(new T.CylinderGeometry(0.16, 0.16, 3.3, 8)), M.hub);
+      postA.position.set(-(o.halfW + 0.42), 0, 1.65);
+      var postB = postA.clone(); postB.position.x = o.halfW + 0.42;
+      var beam = new T.Mesh(new T.BoxGeometry(2 * o.halfW + 1.3, 0.42, 0.42), M.hub);
+      beam.position.z = 3.3;
+      var plate = new T.Mesh(new T.BoxGeometry(2 * o.halfW, 1.0, 0.42), M.press);
+      plate.position.z = 0.21;
+      mesh.add(postA, postB, beam, plate);
+      var pp = worldAt(o.s, 0, 0);
+      mesh.position.copy(pp);
+      mesh.quaternion.copy(q);
+      extra = { plate: plate, q: q.clone(), f: f };
+      body = kinBody(worldAt(o.s, 0, 2.8), q);
+      body.addShape(boxShape(o.halfW, 0.5, 0.21));
+      body._prevY = -1;
+
+    } else if (o.k === "gate") {
+      mesh = new T.Group();
+      var g1 = new T.Mesh(new T.BoxGeometry(1, 0.42, 1.0), M.gate);
+      var g2 = new T.Mesh(new T.BoxGeometry(1, 0.42, 1.0), M.gate);
+      mesh.add(g1, g2);
+      mesh.position.copy(f.p);
+      mesh.quaternion.copy(q);
+      extra = { bars: [g1, g2], q: q.clone(), f: f };
+      body = kinBody(f.p, q);
+      body.addShape(boxShape(14, 0.21, 0.5), new CANNON.Vec3(0, 0, 0.5));   // 왼쪽 문(오른쪽 끝이 gap 왼쪽)
+      body.addShape(boxShape(14, 0.21, 0.5), new CANNON.Vec3(0, 0, 0.5));   // 오른쪽 문(왼쪽 끝이 gap 오른쪽)
+      body._gate = true;
+
+    } else if (o.k === "hump") {
+      var geo = new T.CylinderGeometry(0.62, 0.62, HW * 2, 18);
+      geo.rotateZ(Math.PI / 2);
+      mesh = new T.Mesh(geo, M.wave);
+      mesh.position.copy(worldAt(o.s, 0, 0.12));
+      mesh.quaternion.copy(q);
+      extra = { base: mesh.position.clone() };
+      var hq = q.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 0, 1), Math.PI / 2));
+      body = staticObs(mesh.position, hq, new CANNON.Cylinder(0.62, 0.62, HW * 2, 12));
+
+    } else if (o.k === "ramp") {
+      mesh = new T.Mesh(new T.BoxGeometry(o.w, 2.5, 0.4), M.ramp);
+      mesh.position.copy(worldAt(o.s, 0, 0.2));
+      mesh.quaternion.copy(q);
+      mesh.rotateX(-0.26);
+      var rq = q.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -0.26));
+      body = staticObs(worldAt(o.s, 0, 0.2), rq, boxShape(o.w / 2, 1.25, 0.2));
+
+    } else if (o.k === "step") {
+      var sc = (o.u0 + o.u1) / 2, sw = Math.abs(o.u1 - o.u0);
+      mesh = new T.Mesh(new T.BoxGeometry(sw, 0.34, 0.3), M.step);
+      mesh.position.copy(worldAt(o.s, sc, 0.16));
+      mesh.quaternion.copy(q);
+      mesh.rotateX(-0.22);
+      var sq = q.clone().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -0.22));
+      body = staticObs(worldAt(o.s, sc, 0.16), sq, boxShape(sw / 2, 0.17, 0.15));
+
+    } else if (o.k === "wall") {
+      var len = Math.hypot((o.s2 - o.s1) * trackLen, o.u2 - o.u1);
+      var nChunks = Math.max(1, Math.ceil(len / 6));
+      var mat = o.mi ? M.island : M.wall;
+      for (var ci = 0; ci < nChunks; ci++) {
+        var t0 = ci / nChunks, t1 = (ci + 1) / nChunks;
+        var xa = o.s1 + (o.s2 - o.s1) * t0, ua = o.u1 + (o.u2 - o.u1) * t0;
+        var xb = o.s1 + (o.s2 - o.s1) * t1, ub = o.u1 + (o.u2 - o.u1) * t1;
+        // 충돌용 끝은 레일에서 1.5 띄운 g1/g2 (막다른 주머니 방지), 그림은 레일까지
+        var ga = o.g1 + (o.g2 - o.g1) * t0, gb = o.g1 + (o.g2 - o.g1) * t1;
+        var sm = (xa + xb) / 2, um = (ua + ub) / 2;
+        var wf = sampleFrame(sm);
+        var dir = new T.Vector3().addScaledVector(wf.t, (xb - xa) * trackLen).addScaledVector(wf.r, ub - ua).normalize();
+        var segL = len / nChunks;
+        var wm = new T.Mesh(new T.BoxGeometry(segL * 1.02, o.ht, o.th), mat);
+        wm.position.copy(wf.p).addScaledVector(wf.u, o.ht / 2).addScaledVector(wf.r, um);
+        var wq = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(dir, wf.u, new T.Vector3().crossVectors(dir, wf.u).normalize()));
+        wm.quaternion.copy(wq);
+        wm.castShadow = true;
+        scene.add(wm);
+        obsMeshes.push({ o: o, mesh: wm });
+        usewallBodies(wf, dir, (ga + gb) / 2, o, segL);
+      }
+      return;
+    }
+
+    if (!mesh || !body) return;
+    scene.add(mesh);
+    obsMeshes.push({ o: o, mesh: mesh, extra: extra });
+    o._body = body;
+    o._frame = f;
+    o._q = q.clone();
+    body._kind = o.k;
+    obsByBody[body.id] = o.k;
+  }
+
+  function usewallBodies(wf, dir, um, o, segL) {
+    // 벽 조각: 진행 방향(dir)에 segL, 위로 ht, 두께 th
+    var center = wf.p.clone().addScaledVector(wf.u, o.ht / 2).addScaledVector(wf.r, um);
+    var side = new THREE.Vector3().crossVectors(dir, wf.u).normalize();
+    var q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(dir, wf.u, side));
+    var b = new CANNON.Body({
+      mass: 0, type: CANNON.Body.STATIC, material: CANMAT.obs,
+      position: cv3(center), quaternion: cq(q),
+      collisionFilterGroup: G_OBS, collisionFilterMask: G_BALL | G_DONE
     });
+    b.addShape(new CANNON.Box(new CANNON.Vec3(segL / 2, o.ht / 2, o.th / 2)));
+    world.addBody(b);
+    simBodies.push(b);
+    b._kind = "wall";
+    obsByBody[b.id] = "wall";
   }
 
-  // ---------------------------------------------------------------- 충돌 도우미
-  function noteHit(B, kind) {
-    var now = sim.t, k = B.hitT || (B.hitT = {});
-    if (now - (k[kind] || -9) < 1.0) return;
-    k[kind] = now;
-    sim.hitCount[kind] = (sim.hitCount[kind] || 0) + 1;
+  // ---------------------------------------------------------------- 구슬
+  function buildBall(B) {
+    var T = THREE;
+    var tex = canvasTex(256, 128, function (g) {
+      g.fillStyle = B.col; g.fillRect(0, 0, 256, 128);
+      g.fillStyle = "rgba(255,255,255,0.9)"; g.fillRect(0, 4, 256, 7); g.fillRect(0, 117, 256, 7);
+      [64, 192].forEach(function (cx) {
+        g.beginPath(); g.arc(cx, 64, 28, 0, 6.2832); g.fillStyle = "#fff"; g.fill();
+        g.fillStyle = B.col; g.font = "800 34px Pretendard Variable,sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillText(B.name.charAt(0), cx, 66);
+      });
+    });
+    var mesh = new T.Mesh(new T.SphereGeometry(B.R, 28, 20),
+      new T.MeshPhysicalMaterial({ map: tex, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.08 }));
+    mesh.castShadow = true;
+    scene.add(mesh);
+    ballMeshes.push({ B: B, mesh: mesh });
+
+    var p = worldAt(B.s, B.u, B.R + 0.03);
+    var body = new CANNON.Body({
+      mass: 1, material: CANMAT.ball, shape: new CANNON.Sphere(B.R),
+      position: cv3(p),
+      linearDamping: 0.045, angularDamping: 0.1,
+      collisionFilterGroup: G_BALL,
+      collisionFilterMask: G_TRACK | G_OBS | G_WALL | G_BALL
+    });
+    body.allowSleep = false;
+    world.addBody(body);
+    simBodies.push(body);
+    B.body = body;
+    B.body.addEventListener("collide", function (ev) {
+      var kind = ev.body._kind || obsByBody[ev.body.id];
+      if (!kind) return;
+      var rel = Math.abs(ev.contact.getImpactVelocityAlongNormal());
+      if (rel < 1.4) return;
+      var now = sim.t, k = B.hitT || (B.hitT = {});
+      if (now - (k[kind] || -9) < 0.8) return;
+      k[kind] = now;
+      sim.hitCount[kind] = (sim.hitCount[kind] || 0) + 1;
+    });
+    computeTrack(B);
   }
 
-  function prim(o, i) {
-    var p = o.pr[i];
-    if (!p) { p = o.pr[i] = { t: "seg", ax: 0, au: 0, bx: 0, bu: 0, cx: 0, cu: 0, cr: 0, half: 0.3, y0: 0, y1: 1, e: 0.4, hvx: 0, hvu: 0, om: 0, hx0: 0, hu0: 0 }; }
-    return p;
+  // ---------------------------------------------------------------- 물리 → 트랙 좌표
+  function computeTrack(B) {
+    var p = B.body.position, best = 1e18, bi = B.idx;
+    var i0 = Math.max(0, B.idx - 26), i1 = Math.min(SAMPLES, B.idx + 26);
+    for (var i = i0; i <= i1; i++) {
+      var fr = frames[i];
+      var dx = p.x - fr.p.x, dy = p.y - fr.p.y, dz = p.z - fr.p.z;
+      var d = dx * dx + dy * dy + dz * dz;
+      if (d < best) { best = d; bi = i; }
+    }
+    B.idx = bi;
+    var f = frames[bi];
+    var ex = p.x - f.p.x, ey = p.y - f.p.y, ez = p.z - f.p.z;
+    var along = ex * f.t.x + ey * f.t.y + ez * f.t.z;
+    B.s = clamp(bi / SAMPLES + along / trackLen, 0, 1);
+    B.u = ex * f.r.x + ey * f.r.y + ez * f.r.z;
+    B.h = ex * f.u.x + ey * f.u.y + ez * f.u.z - B.R;
+    B.f = f;
+    var v = B.body.velocity;
+    B.vs = v.x * f.t.x + v.y * f.t.y + v.z * f.t.z;
+    B.vu = v.x * f.r.x + v.y * f.r.y + v.z * f.r.z;
   }
 
-  // 매 서브스텝 장애물의 현재 위치·속도로 충돌체를 갱신
+  // ---------------------------------------------------------------- 장애물 움직임(운동학)
+  var AXIS_Z = null, Q_TMP = null;
+  function setBodyQ(b, baseQ, ang) {
+    if (!Q_TMP) { AXIS_Z = new THREE.Vector3(0, 0, 1); Q_TMP = new THREE.Quaternion(); }
+    Q_TMP.setFromAxisAngle(AXIS_Z, ang);
+    var qq = baseQ.clone().multiply(Q_TMP);
+    b.quaternion.set(qq.x, qq.y, qq.z, qq.w);
+    b.aabbNeedsUpdate = true;
+  }
+
   function updateObs(t) {
-    var obs = sim.obs;
-    for (var i = 0; i < obs.length; i++) {
-      var o = obs[i], n = 0, p;
-      if (o.k === "pin") {
-        p = prim(o, 0);
-        p.t = "cir"; p.cx = o.x; p.cu = o.u; p.cr = o.r;
-        p.y0 = 0; p.y1 = 1.15; p.e = 0.46; p.om = 0; p.hvx = 0; p.hvu = 0; p.hx0 = o.x; p.hu0 = o.u;
-        n = 1;
-      } else if (o.k === "hammer") {
+    var obs = sim.obs, i;
+    for (i = 0; i < obs.length; i++) {
+      var o = obs[i], b = o._body;
+      if (!b || b.type !== CANNON.Body.KINEMATIC) continue;
+      var f = o._frame, up = f.u;
+
+      if (o.k === "hammer") {
         var ph = t * o.w + o.ph;
         o.ang = Math.sin(ph) * o.amp;
-        o.headU = o.u + o.arm * Math.sin(o.ang);
-        o.headY = (o.arm + 1.5) - o.arm * Math.cos(o.ang);
-        var hv = o.arm * Math.cos(o.ang) * o.amp * o.w * Math.cos(ph);
-        p = prim(o, 0);
-        p.t = "cir"; p.cx = o.x; p.cu = o.headU; p.cr = 0.88;
-        p.y0 = o.headY - 0.88; p.y1 = o.headY + 0.88; p.e = 0.40;
-        p.om = 0; p.hvx = 0; p.hvu = hv; p.hx0 = o.x; p.hu0 = o.headU;
-        n = 1;
+        var dang = Math.cos(ph) * o.amp * o.w;
+        setBodyQ(b, o._q, o.ang);
+        b.angularVelocity.set(up.x * dang, up.y * dang, up.z * dang);
+
       } else if (o.k === "rotor") {
         o.ang = t * o.w + o.ph;
-        for (var a = 0; a < o.arms; a++) {
-          var th = o.ang + a * Math.PI / o.arms;
-          var dx = Math.sin(th), du = Math.cos(th), hl = o.len * 0.5;
-          p = prim(o, a);
-          p.t = "seg";
-          p.ax = o.x - dx * hl; p.au = o.u - du * hl;
-          p.bx = o.x + dx * hl; p.bu = o.u + du * hl;
-          p.half = 0.28; p.y0 = 0.3; p.y1 = 0.85; p.e = 0.36;
-          p.om = -o.w; p.hx0 = o.x; p.hu0 = o.u; p.hvx = 0; p.hvu = 0;
-        }
-        n = o.arms;
+        setBodyQ(b, o._q, o.ang);
+        b.angularVelocity.set(up.x * o.w, up.y * o.w, up.z * o.w);
+
       } else if (o.k === "seesaw") {
         o.th = o.amp * Math.sin(t * o.w + o.ph);
         var dth = o.amp * o.w * Math.cos(t * o.w + o.ph);
-        var sx = Math.sin(o.th), su = Math.cos(o.th), sh = o.len * 0.5;
-        p = prim(o, 0);
-        p.t = "seg";
-        p.ax = o.x - sx * sh; p.au = o.u - su * sh;
-        p.bx = o.x + sx * sh; p.bu = o.u + su * sh;
-        p.half = 0.3; p.y0 = 0.12; p.y1 = 0.72; p.e = 0.32;
-        p.om = -dth; p.hx0 = o.x; p.hu0 = o.u; p.hvx = 0; p.hvu = 0;
-        n = 1;
+        setBodyQ(b, o._q, o.th);
+        b.angularVelocity.set(up.x * dth, up.y * dth, up.z * dth);
+
       } else if (o.k === "door") {
         var cyc = (t * o.w + o.ph) % 6.2831853;
-        o.th = 0.75 + 0.68 * Math.sin(cyc);           // 0.07(거의 닫힘)~1.43(거의 열림)
+        o.th = 0.75 + 0.68 * Math.sin(cyc);
         var dth2 = 0.68 * o.w * Math.cos(cyc);
-        var ddx = Math.sin(o.th), ddu = Math.cos(o.th) * o.side;
-        p = prim(o, 0);
-        p.t = "seg";
-        p.ax = o.x; p.au = o.pu;
-        p.bx = o.x + ddx * o.len; p.bu = o.pu + ddu * o.len;
-        p.half = 0.22; p.y0 = 0.1; p.y1 = 1.2; p.e = 0.28;
-        p.om = -dth2 * o.side; p.hx0 = o.x; p.hu0 = o.pu; p.hvx = 0; p.hvu = 0;
-        n = 1;
+        setBodyQ(b, o._q, o.th);
+        b.angularVelocity.set(up.x * dth2, up.y * dth2, up.z * dth2);
+
+      } else if (o.k === "block") {
+        o.curU = o.u + Math.sin(t * o.spd + o.ph) * o.amp;
+        var bv = o.amp * o.spd * Math.cos(t * o.spd + o.ph);
+        var dm = (o.curU - o.u);
+        b.position.set(f.p.x + f.r.x * dm + f.u.x * 0.55, f.p.y + f.r.y * dm + f.u.y * 0.55, f.p.z + f.r.z * dm + f.u.z * 0.55);
+        b.velocity.set(f.r.x * bv, f.r.y * bv, f.r.z * bv);
+        b.aabbNeedsUpdate = true;
+
+      } else if (o.k === "roller") {
+        o.curU = o.u + Math.sin(t * o.spd + o.ph) * o.amp;
+        o.curV = o.amp * o.spd * Math.cos(t * o.spd + o.ph);
+        var dm2 = (o.curU - o.u);
+        b.position.set(f.p.x + f.r.x * dm2 + f.u.x * o.r, f.p.y + f.r.y * dm2 + f.u.y * o.r, f.p.z + f.r.z * dm2 + f.u.z * o.r);
+        b.velocity.set(f.r.x * o.curV, f.r.y * o.curV, f.r.z * o.curV);
+        b.aabbNeedsUpdate = true;
+
+      } else if (o.k === "press") {
+        var c2 = (t * o.w + o.ph) % 1;
+        var py = c2 < 0.34 ? 2.5 * (1 - c2 / 0.34) + 0.12
+          : c2 < 0.48 ? 0.12
+            : 0.12 + 2.5 * ((c2 - 0.48) / 0.52);
+        o.plateY = py;
+        b.position.set(f.p.x + up.x * (py + 0.21), f.p.y + up.y * (py + 0.21), f.p.z + up.z * (py + 0.21));
+        var vy = b._prevY == null ? 0 : (py - b._prevY) / Math.max(1e-4, STEP);
+        b.velocity.set(up.x * vy, up.y * vy, up.z * vy);
+        b._prevY = py;
+        b.aabbNeedsUpdate = true;
+
       } else if (o.k === "gate") {
         o.g = clamp(o.amp * Math.sin(t * o.w + o.ph), -HW + o.half + 0.1, HW - o.half - 0.1);
         o.gv = o.amp * o.w * Math.cos(t * o.w + o.ph);
         var gl = o.g - o.half, gr = o.g + o.half;
-        p = prim(o, 0);
-        p.t = "seg"; p.ax = o.x; p.au = -HW; p.bx = o.x; p.bu = gl;
-        p.half = 0.22; p.y0 = 0; p.y1 = 1.25; p.e = 0.28; p.om = 0; p.hx0 = o.x; p.hu0 = gl; p.hvx = 0; p.hvu = o.gv;
-        p = prim(o, 1);
-        p.t = "seg"; p.ax = o.x; p.au = gr; p.bx = o.x; p.bu = HW;
-        p.half = 0.22; p.y0 = 0; p.y1 = 1.25; p.e = 0.28; p.om = 0; p.hx0 = o.x; p.hu0 = gr; p.hvx = 0; p.hvu = o.gv;
-        n = 2;
-      } else if (o.k === "block") {
-        o.curU = o.u + Math.sin(t * o.spd + o.ph) * o.amp;
-        var bv = o.amp * o.spd * Math.cos(t * o.spd + o.ph);
-        p = prim(o, 0);
-        p.t = "seg"; p.ax = o.x; p.au = o.curU - o.w * 0.5; p.bx = o.x; p.bu = o.curU + o.w * 0.5;
-        p.half = 0.55; p.y0 = 0; p.y1 = 1.15; p.e = 0.4; p.om = 0; p.hx0 = o.x; p.hu0 = o.curU; p.hvx = 0; p.hvu = bv;
-        n = 1;
-      } else if (o.k === "roller") {
-        o.curU = o.u + Math.sin(t * o.spd + o.ph) * o.amp;
-        o.curV = o.amp * o.spd * Math.cos(t * o.spd + o.ph);
-        p = prim(o, 0);
-        p.t = "cir"; p.cx = o.x; p.cu = o.curU; p.cr = o.r;
-        p.y0 = 0; p.y1 = o.r * 2; p.e = 0.5; p.om = 0; p.hx0 = o.x; p.hu0 = o.curU; p.hvx = 0; p.hvu = o.curV;
-        n = 1;
-      } else if (o.k === "press") {
-        var c2 = (t * o.w + o.ph) % 1;
-        var py = c2 < 0.15 ? 2.6 * (1 - c2 / 0.15) + 0.05
-          : c2 < 0.26 ? 0.05
-            : 0.05 + 2.6 * ((c2 - 0.26) / 0.74);
-        o.plateY = py;
-        p = prim(o, 0);
-        p.t = "seg"; p.ax = o.x; p.au = -o.halfW; p.bx = o.x; p.bu = o.halfW;
-        p.half = 0.2; p.y0 = py; p.y1 = py + 0.5; p.e = 0.28; p.om = 0; p.hx0 = o.x; p.hu0 = 0; p.hvx = 0; p.hvu = 0;
-        n = 1;
-      } else if (o.k === "wall") {
-        p = prim(o, 0);
-        p.t = "seg"; p.ax = o.x1; p.au = o.u1; p.bx = o.x2; p.bu = o.u2;
-        p.half = o.th * 0.5; p.y0 = 0; p.y1 = o.ht; p.e = 0.30; p.om = 0; p.hx0 = 0; p.hu0 = 0; p.hvx = 0; p.hvu = 0;
-        n = 1;
-      } else if (o.k === "hump") {
-        o.bob = Math.sin(t * 2.4 + o.ph) * 0.09;
-      }
-      o.pn = n;
-    }
-  }
-
-  // 구간(점 P0→P1)과 장애물 선분 Q 사이 최근접점 (Ericson)
-  var SW = { t: 0, s: 0, px: 0, pu: 0, qx: 0, qu: 0, dist: 0 };
-  function segSeg(ax, au, bx, bu, cx, cu, dx, du) {
-    var ex = bx - ax, eu = bu - au, fx = dx - cx, fu = du - cu;
-    var wx = ax - cx, wu = au - cu;
-    var a = ex * ex + eu * eu, b = ex * fx + eu * fu, c = fx * fx + fu * fu;
-    var d = ex * wx + eu * wu, e = fx * wx + fu * wu;
-    var D = a * c - b * b, sN, sD = D, tN, tD = D, EPS = 1e-9;
-    if (D < EPS) { sN = 0; sD = 1; tN = e; tD = c; }
-    else {
-      sN = b * e - c * d; tN = a * e - b * d;
-      if (sN < 0) { sN = 0; tN = e; tD = c; }
-      else if (sN > sD) { sN = sD; tN = e + b; tD = c; }
-    }
-    if (tN < 0) { tN = 0; if (-d < 0) sN = 0; else if (-d > a) sN = sD; else { sN = -d; sD = a; } }
-    else if (tN > tD) { tN = tD; if ((-d + b) < 0) sN = 0; else if ((-d + b) > a) sN = sD; else { sN = (-d + b); sD = a; } }
-    var tt = Math.abs(sN) < EPS ? 0 : sN / sD;
-    var ss = Math.abs(tN) < EPS ? 0 : tN / tD;
-    SW.t = tt; SW.s = ss;
-    SW.px = ax + ex * tt; SW.pu = au + eu * tt;
-    SW.qx = cx + fx * ss; SW.qu = cu + fu * ss;
-    var ddx = SW.px - SW.qx, ddu = SW.pu - SW.qu;
-    SW.dist = Math.sqrt(ddx * ddx + ddu * ddu);
-    return SW;
-  }
-
-  // 공 경로(스윕)와 장애물 하나의 접촉 검사. 접촉하면 {depth, px, pu, nx, nu, minD, hitT} 반환
-  function sweepPrim(B, p, x0, u0, x1, u1, h0, h1) {
-    var px, pu, qx, qu, dist, tt;
-    if (p.t === "cir") {
-      var ex = x1 - x0, eu = u1 - u0, ll = ex * ex + eu * eu;
-      tt = ll < 1e-9 ? 0 : ((p.cx - x0) * ex + (p.cu - u0) * eu) / ll;
-      if (tt < 0) tt = 0; else if (tt > 1) tt = 1;
-      px = x0 + ex * tt; pu = u0 + eu * tt;
-      qx = p.cx; qu = p.cu;
-      var ddx = px - qx, ddu = pu - qu;
-      dist = Math.sqrt(ddx * ddx + ddu * ddu);
-      var minDc = B.R + p.cr;
-      if (dist >= minDc) return null;
-      var hAt = h0 + (h1 - h0) * tt;
-      if (hAt >= p.y1 || hAt + 2 * B.R <= p.y0) return null;
-      var nxc, nuc;
-      if (dist < 1e-3) {
-        var vl = Math.sqrt(B.vs * B.vs + B.vu * B.vu) || 1;
-        nxc = -B.vs / vl; nuc = -B.vu / vl;
-      } else { nxc = ddx / dist; nuc = ddu / dist; }
-      return { depth: minDc - dist, px: px, pu: pu, nx: nxc, nu: nuc, minD: minDc, hitT: tt };
-    }
-    var r = segSeg(x0, u0, x1, u1, p.ax, p.au, p.bx, p.bu);
-    px = r.px; pu = r.pu; qx = r.qx; qu = r.qu; dist = r.dist; tt = r.t;
-    var minD = B.R + p.half;
-    if (dist >= minD) return null;
-    var hAt2 = h0 + (h1 - h0) * tt;
-    if (hAt2 >= p.y1 || hAt2 + 2 * B.R <= p.y0) return null;
-    var nx, nu;
-    if (dist < 1e-3) {
-      var vl2 = Math.sqrt(B.vs * B.vs + B.vu * B.vu) || 1;
-      nx = -B.vs / vl2; nu = -B.vu / vl2;
-    } else { nx = (px - qx) / dist; nu = (pu - qu) / dist; }
-    return { depth: minD - dist, px: px, pu: pu, nx: nx, nu: nu, minD: minD, hitT: tt };
-  }
-
-  function applyHit(B, p, hit) {
-    var vx = B.vs, vu = B.vu;
-    var hxv = p.hvx, huv = p.hvu;
-    if (p.om) {
-      hxv = p.om * -(hit.pu - p.hu0);
-      huv = p.om * (hit.px - p.hx0);
-    }
-    var rvx = vx - hxv, rvu = vu - huv;
-    var vn = rvx * hit.nx + rvu * hit.nu;
-    if (vn < 0) {
-      var j = -(1 + p.e) * vn;
-      vx += j * hit.nx; vu += j * hit.nu;
-      // 접선 마찰(살짝만: 관통 대신 스치며 방향이 꺾이게)
-      var tx = -hit.nu, tu = hit.nx;
-      var vt = (vx - hxv) * tx + (vu - huv) * tu;
-      vx -= vt * 0.12 * tx; vu -= vt * 0.12 * tu;
-    }
-    B.vs = clamp(vx, -4.5, 40);
-    B.vu = clamp(vu, -16, 16);
-  }
-
-  // 연속 충돌(스윕): 한 서브스텝 이동 경로 전체에서 가장 깊은 접촉을 찾아 그 자리에서 반발시킨다
-  function collideObs(B, x0, u0, h0) {
-    var L = trackLen;
-    for (var iter = 0; iter < 4; iter++) {
-      var x1 = B.s * L, u1 = B.u, h1 = B.h;
-      var best = null, bestP = null, bestO = null;
-      for (var i = 0; i < sim.obs.length; i++) {
-        var o = sim.obs[i];
-        if (!o.pn) continue;
-        if (x1 < o.xMin || x1 > o.xMax) continue;
-        for (var j = 0; j < o.pn; j++) {
-          var p = o.pr[j];
-          var hit = sweepPrim(B, p, x0, u0, x1, u1, h0, h1);
-          if (hit && (!best || hit.depth > best.depth)) { best = hit; bestP = p; bestO = o; }
-        }
-      }
-      if (!best) return;
-      applyHit(B, bestP, best);
-      B.s = (best.px + best.nx * best.minD) / L;
-      B.u = best.pu + best.nu * best.minD;
-      if (B.s < 0.0006) B.s = 0.0006;
-      hitKind(B, bestO);
-      // 접촉 지점부터 남은 이동은 버리고(위치 고정), 다음 서브스텝이 새 속도로 이어 간다
-      x0 = B.s * L; u0 = B.u; h0 = B.h;
-    }
-  }
-
-  function hitKind(B, o) {
-    var k = "wall";
-    if (o.k === "pin") k = "pin";
-    else if (o.k === "hammer") k = "hammer";
-    else if (o.k === "rotor") k = "rotor";
-    else if (o.k === "seesaw") k = "seesaw";
-    else if (o.k === "door") k = "door";
-    else if (o.k === "gate") k = "gate";
-    else if (o.k === "block") k = "block";
-    else if (o.k === "roller") k = "roller";
-    else if (o.k === "press") k = "press";
-    else if (o.k === "wall") k = "wall";
-    noteHit(B, k);
-  }
-
-  // 바닥 트리거: 둔덕·램프·계단 턱 (지나가는 순간 위로 튀어 오른다)
-  function triggers(B, x0, u0, h0) {
-    var t = sim.t, x1 = B.s * trackLen;
-    for (var i = 0; i < sim.trig.length; i++) {
-      var o = sim.trig[i];
-      if ((x0 - o.x) * (x1 - o.x) > 0) continue;
-      if (o.k === "hump") {
-        if (B.h < 0.45 && t - (B.lastHump || -9) > 0.4) {
-          B.lastHump = t; B.vh = 5.3 + rand() * 1.5; B.vu += (rand() - 0.5) * 4.4;
-          noteHit(B, "hump");
-        }
-      } else if (o.k === "ramp") {
-        if (B.h < 0.5 && Math.abs(B.u - o.u) < o.w * 0.5 && t - (B.lastJump || -9) > 0.6) {
-          B.lastJump = t; B.vh = 8.4 + rand() * 1.2;
-          noteHit(B, "jump");
-        }
-      } else if (o.k === "step") {
-        if (B.h < 0.4 && B.u > o.u0 && B.u < o.u1 && t - (B.lastStep || -9) > 0.35) {
-          B.lastStep = t; B.vh = 2.9 + rand() * 0.9; B.vu += o.dir * 2.6;
-          noteHit(B, "step");
-        }
+        b.shapeOffsets[0].set(gl - 14, 0, 0.5);
+        b.shapeOffsets[1].set(gr + 14, 0, 0.5);
+        b.velocity.set(f.r.x * o.gv, f.r.y * o.gv, f.r.z * o.gv);
+        b.aabbNeedsUpdate = true;
       }
     }
   }
 
-  // ---------------------------------------------------------------- 물리
-  function stepSim(dt) {
+  // ---------------------------------------------------------------- 물리 스텝
+  function simStep(dt) {
     sim.t += dt;
-    var t = sim.t, L = trackLen;
-    updateObs(t);
-
+    updateObs(sim.t);
     if (!sim.started) return;
 
     var balls = sim.balls, i;
     for (i = 0; i < balls.length; i++) {
       var B = balls[i];
-      if (B.done) continue;
-      var f = sampleFrame(B.s);
-      // 경사면 중력 가속 + 기본 구름 추진력
-      var slopeAcc = -f.t.y * 30 + 7.6;
-      B.vs += slopeAcc * dt;
-      B.vs *= Math.pow(0.96, dt); // 공기 저항
-      if (B.vs < 12) B.vs += 24 * dt;
-      if (B.vs > 32) B.vs = 32;
-
-      // 커브 원심력 (코너 바깥쪽으로 밀림)
-      B.vu -= f.curv * B.vs * B.vs * 0.13 * dt;
-      B.vu *= Math.pow(0.92, dt);
-      if (B.vu > 13) B.vu = 13; else if (B.vu < -13) B.vu = -13;
-
-      // 수직(점프) 중력
-      if (B.h > 0 || B.vh !== 0) {
-        B.vh -= 24 * dt;
-        B.h += B.vh * dt;
-        if (B.h <= 0) { B.h = 0; B.vh = B.vh < -2 ? -B.vh * 0.22 : 0; }
-      }
-
-      var x0 = B.s * L, u0 = B.u, h0 = B.h;
-      B.s += (B.vs * dt) / L;
-      B.u += B.vu * dt;
-      if (B.s < 0.0006) { B.s = 0.0006; if (B.vs < 0) B.vs = 0; }
-
-      // 사이드 레일 바운스
-      var lim = HW - B.R;
-      if (B.u < -lim) { B.u = -lim; if (B.vu < 0) B.vu = -B.vu * 0.45 + 0.35; }
-      if (B.u > lim) { B.u = lim; if (B.vu > 0) B.vu = -B.vu * 0.45 - 0.35; }
-
-      collideObs(B, x0, u0, h0);
-      triggers(B, x0, u0, h0);
-
-      // 정체 탈출: 오래 한 자리에 있으면 벽 반대쪽으로 흔들어 다시 굴러가게 (위치 이동 없음)
-      B.progT += dt;
-      if (B.progT > 1.2) {
-        if (B.s - B.progS < 1.8 / L) {
-          B.stuckN = (B.stuckN || 0) + 1;
-          var roomL = B.u + (HW - B.R), roomR = (HW - B.R) - B.u;
-          var escDir = roomR > roomL ? 1 : -1;
-          if (B.stuckN % 2 === 0) escDir = -escDir;
-          B.vs = Math.max(B.vs, 10 + Math.min(7, B.stuckN * 1.6));
-          B.vu = escDir * (5.5 + Math.min(7, B.stuckN * 2));
-          if (B.stuckN > 3) B.vh = Math.max(B.vh, 3.4);
-        } else { B.stuckN = 0; }
-        B.progS = B.s; B.progT = 0;
-      }
-
-      if (B.s >= FIN_S) {
-        B.done = true; B.place = sim.finished.length + 1; B.time = t;
-        sim.finished.push(B.who);
+      if (B.done || !B.body) continue;
+      var f = B.f || sampleFrame(B.s);
+      var v = B.body.velocity;
+      var along = v.x * f.t.x + v.y * f.t.y + v.z * f.t.z;
+      // 구슬 추진(드론 모터): 목표 속도보다 느릴 때만 트랙 방향으로 민다
+      if (along < TARGET_SPEED) {
+        var k = THRUST * Math.min(1, (TARGET_SPEED - along) / 6);
+        B.body.applyForce(new CANNON.Vec3(f.t.x * k, f.t.y * k, f.t.z * k));
       }
     }
 
-    // 공끼리 충돌 (가벼운 탄성 + 위치 분리)
-    for (var a = 0; a < balls.length; a++) {
-      var A = balls[a]; if (A.done) continue;
-      for (var b = a + 1; b < balls.length; b++) {
-        var C = balls[b]; if (C.done) continue;
-        var dx = (A.s - C.s) * L;
-        var minD0 = A.R + C.R;
-        if (dx > minD0 || dx < -minD0) continue;
-        var du = A.u - C.u, dh = A.h - C.h;
-        var dist = Math.sqrt(dx * dx + du * du + dh * dh);
-        if (dist >= minD0 || dist < 1e-5) continue;
-        var nx = dx / dist, nu = du / dist, nh = dh / dist;
-        var ov = (minD0 - dist) * 0.5;
-        A.s += (nx * ov) / L; C.s -= (nx * ov) / L;
-        A.u += nu * ov; C.u -= nu * ov;
-        var rel = (A.vs - C.vs) * nx + (A.vu - C.vu) * nu + (A.vh - C.vh) * nh;
-        if (rel < 0) {
-          var j = -rel * 0.78;
-          A.vs += j * nx; C.vs -= j * nx;
-          A.vu += j * nu; C.vu -= j * nu;
-          A.vh += j * nh * 0.6; C.vh -= j * nh * 0.6;
+    world.step(dt);
+
+    for (i = 0; i < balls.length; i++) {
+      var B2 = balls[i];
+      if (!B2.body) continue;
+      var vv = B2.body.velocity;
+      var sp = vv.length();
+      if (sp > 44) vv.scale(44 / sp, vv);
+      if (vv.y > 7.5) vv.y = 7.5;          // 위로 튀는 정도 제한(레일을 넘어 트랙 밖으로 날아가지 않게)
+      if (vv.y < -40) vv.y = -40;
+      if (B2.body.position.y < -300) { respawn(B2); }
+      computeTrack(B2);
+
+      // 가드레일 하드 제약: 몰림·장애물에 밀려 레일을 파고들면 안쪽으로 되돌린다(구슬이 트랙 밖으로 나가지 않게)
+      var lim = HW - B2.R;
+      if (Math.abs(B2.u) > lim) {
+        var sgn = B2.u > 0 ? 1 : -1;
+        var over = Math.abs(B2.u) - lim;
+        var f3 = B2.f, v3 = B2.body.velocity;
+        B2.body.position.x -= f3.r.x * over * sgn;
+        B2.body.position.y -= f3.r.y * over * sgn;
+        B2.body.position.z -= f3.r.z * over * sgn;
+        var vr = v3.x * f3.r.x + v3.y * f3.r.y + v3.z * f3.r.z;
+        if (vr * sgn > 0) {
+          v3.x -= (1 + 0.25) * vr * f3.r.x;
+          v3.y -= (1 + 0.25) * vr * f3.r.y;
+          v3.z -= (1 + 0.25) * vr * f3.r.z;
         }
+        B2.u = sgn * lim;
+      }
+      // 바닥 하드 제약: 눌려서 트랙 아래로 파고들면 표면 위로 되돌린다
+      if (B2.h < 0 && B2.h > -6) {
+        var f4 = B2.f, v4 = B2.body.velocity;
+        var below = -B2.h;
+        B2.body.position.x += f4.u.x * below;
+        B2.body.position.y += f4.u.y * below;
+        B2.body.position.z += f4.u.z * below;
+        var vn = v4.x * f4.u.x + v4.y * f4.u.y + v4.z * f4.u.z;
+        if (vn < 0) {
+          v4.x -= vn * f4.u.x; v4.y -= vn * f4.u.y; v4.z -= vn * f4.u.z;
+        }
+        B2.h = 0;
+      }
+      if (B2.done) continue;
+
+      if (B2.h > -0.4 && Math.abs(B2.u) < HW - B2.R + 0.4) {
+        B2.safeS = B2.s;
+        B2.safeU = clamp(B2.u, -HW + B2.R, HW - B2.R);
+      }
+      if (B2.h < -2.2 || Math.abs(B2.u) > HW + 1.2) respawn(B2);
+
+      // 정체 탈출: 3초 동안 2.5유닛도 못 나아가면 위로 띄우며 트랙 안쪽으로 밀어낸다
+      B2.progT += dt;
+      if (B2.progT > 3) {
+        if (B2.s - B2.progS < 2.5 / trackLen) {
+          B2.stuckN = (B2.stuckN || 0) + 1;
+          var ff = B2.f;
+          var dir = B2.u > 0.5 ? -1 : 1;       // 레일에 붙어 있으면 중앙 쪽으로
+          B2.body.wakeUp();
+          if (B2.stuckN >= 4) {
+            // 세 번 밀어도 못 나오면 트랙 위쪽으로 살짝 옮겨 굴러가게 한다 (아주 드문 구제)
+            var rs = Math.min(0.995, B2.safeS + 9 / trackLen);
+            var rp = worldAt(rs, 0, 1.4);
+            B2.body.position.set(rp.x, rp.y, rp.z);
+            B2.body.velocity.set(ff.t.x * 9, 2, ff.t.z * 9);
+            B2.body.angularVelocity.set(0, 0, 0);
+            B2.idx = Math.round(rs * SAMPLES);
+            B2.stuckN = 0; B2.progS = rs;
+          } else {
+            B2.body.velocity.set(ff.t.x * 10 + ff.r.x * dir * 7, 6.5, ff.t.z * 10 + ff.r.z * dir * 7);
+            B2.body.angularVelocity.set(0, 0, 0);
+          }
+        } else { B2.stuckN = 0; }
+        B2.progS = B2.s; B2.progT = 0;
+      }
+
+      if (B2.s >= FIN_S) {
+        B2.done = true; B2.place = sim.finished.length + 1; B2.time = sim.t;
+        sim.finished.push(B2.who);
+        B2.body.collisionFilterGroup = G_DONE;
+        B2.body.collisionFilterMask = G_TRACK | G_OBS | G_WALL | G_DONE;
+        B2.body.allowSleep = true;
       }
     }
+  }
+
+  function respawn(B) {
+    if (!B.body) return;
+    sim.respawns = sim.respawns || [];
+    if (sim.respawns.length < 40) sim.respawns.push({ n: B.name, s: +B.s.toFixed(3), u: +B.u.toFixed(2), h: +B.h.toFixed(2), t: +sim.t.toFixed(1) });
+    var p = worldAt(B.safeS, B.safeU, B.R + 0.6);
+    var f = sampleFrame(B.safeS);
+    B.body.position.set(p.x, p.y, p.z);
+    B.body.velocity.set(f.t.x * 6, 0, f.t.z * 6);
+    B.body.angularVelocity.set(0, 0, 0);
+    B.body.quaternion.set(0, 0, 0, 1);
+    B.body.wakeUp();
+    B.idx = Math.round(B.safeS * SAMPLES);
+    B.s = B.safeS; B.u = B.safeU; B.h = 0.6; B.vs = 6; B.vu = 0;
+    B.stuckN = 0; B.progS = B.safeS; B.progT = 0;
   }
 
   function standings() {
@@ -1112,8 +1180,7 @@
     return sim.finished.concat(live.map(function (B) { return B.who; }));
   }
 
-  // ---------------------------------------------------------------- 카메라: 코너에서도 트랙과 장애물이 한눈에
-  // 카메라와 목표 사이가 트랙/레일에 가려지는지 검사 (가까운 구간만 훑어서 저비용)
+  // ---------------------------------------------------------------- 카메라
   function rayBlocked(a, b, sFrom, sTo) {
     var i0 = Math.max(0, Math.floor((sFrom - 0.014) * SAMPLES));
     var i1 = Math.min(SAMPLES, Math.ceil((sTo + 0.014) * SAMPLES));
@@ -1127,7 +1194,7 @@
         var lat = dx * fr.r.x + dy * fr.r.y + dz * fr.r.z;
         if (Math.abs(lat) > HW + 0.6) continue;
         var up = dx * fr.u.x + dy * fr.u.y + dz * fr.u.z;
-        if (up < 1.7) return true;
+        if (up < RAIL_H + 0.55) return true;
       }
     }
     return false;
@@ -1135,27 +1202,27 @@
 
   function sync3D(dt) {
     if (!THREE || !sim) return;
-    // 게이트
     if (gateMesh) {
       if (sim.started) { gateMesh.material.opacity = Math.max(0, gateMesh.material.opacity - 3 * dt); gateMesh.visible = gateMesh.material.opacity > 0.02; }
       else { gateMesh.visible = true; gateMesh.material.opacity = 0.75; }
     }
-    // 장애물
+    // 장애물 그림자를 물리 바디와 같은 자세로
     obsMeshes.forEach(function (om) {
       var o = om.o, m = om.mesh, ex = om.extra;
       if (!ex) return;
       if (o.k === "hammer" || o.k === "rotor") {
-        m.quaternion.copy(ex.q); m.rotateZ(o.ang || 0);
+        m.quaternion.copy(ex.q);
+        m.rotateZ(o.ang || 0);
       } else if (o.k === "seesaw" || o.k === "door") {
-        m.quaternion.copy(ex.q); m.rotateZ(o.th || 0);
+        m.quaternion.copy(ex.q);
+        m.rotateZ(o.th || 0);
       } else if (o.k === "block") {
         m.position.copy(ex.base).addScaledVector(ex.f.r, (o.curU || 0) - o.u);
       } else if (o.k === "roller") {
         m.position.copy(ex.base).addScaledVector(ex.f.r, (o.curU || 0) - o.u);
         m.rotateY(((o.curV || 0) * dt) / o.r);
       } else if (o.k === "press") {
-        ex.plate.position.z = (o.plateY || 2.6) * 1.0 + 0.21;
-        ex.plate.position.y = 0;
+        ex.plate.position.z = (o.plateY || 2.6) + 0.21;
       } else if (o.k === "gate") {
         var gl = o.g - o.half, gr = o.g + o.half;
         var wA = Math.max(0.001, gl + HW), wB = Math.max(0.001, HW - gr);
@@ -1166,30 +1233,21 @@
         m.position.set(ex.base.x, ex.base.y + (o.bob || 0), ex.base.z);
       }
     });
-    // 공 위치 및 실제 진행 방향에 맞춘 구름 회전
+    // 구슬: 물리 바디 위치·회전 그대로
     ballMeshes.forEach(function (bm) {
       var B = bm.B;
-      var sPos = B.done ? FIN_S + 0.006 + ((B.place - 1) * 0.0012) : B.s;
-      var f = sampleFrame(sPos);
-      var wp = f.p.clone().addScaledVector(f.r, B.u).addScaledVector(f.u, B.R + B.h);
-      bm.mesh.position.copy(wp);
-      if (sim.started && !B.done) {
-        var airScale = B.h > 0.05 ? 0.35 : 1;
-        bm.mesh.rotateOnWorldAxis(f.r, -((B.vs * dt) / B.R) * airScale);
-        if (Math.abs(B.vu) > 0.05) bm.mesh.rotateOnWorldAxis(f.t, ((B.vu * dt) / B.R) * airScale);
-      }
+      if (!B.body) return;
+      bm.mesh.position.set(B.body.position.x, B.body.position.y, B.body.position.z);
+      bm.mesh.quaternion.set(B.body.quaternion.x, B.body.quaternion.y, B.body.quaternion.z, B.body.quaternion.w);
     });
 
-    // ---- 드론 카메라: 더 멀리·더 높이, 선두~중위권 무리가 한 화면에
+    // ---- 드론 카메라: 선두~중위권 무리가 한 화면에
     var live = sim.balls.filter(function (B) { return !B.done; });
     var focusS = START_S, focusU = 0, focusSpd = 0, hasFocus = false, zoom = 0;
     if (live.length) {
       var lead = live.reduce(function (p, q) { return q.s > p.s ? q : p; });
       var tail = live.reduce(function (p, q) { return q.s < p.s ? q : p; });
-      var packU = 0, packN = 0;
-      live.forEach(function (B) { if (B.s > lead.s - 9 / trackLen) { packU += B.u; packN++; } });
       var spread = Math.max(0, (lead.s - tail.s) * trackLen);
-      // 무리가 벌어질수록 드론이 더 뒤·더 위로 물러나 한 화면에 더 많이 담는다
       zoom = clamp((spread - 45) / 220, 0, live.length >= 16 ? 1 : 0.72);
       if (!camBiasT || sim.t - camBiasT > 0.5) {
         camBiasT = sim.t;
@@ -1198,7 +1256,7 @@
           if (d > spread) return;
           var f0 = lead.s - d / trackLen, c = 0;
           live.forEach(function (B) { if (B.s >= f0 - 25 / trackLen && B.s <= f0 + 17 / trackLen) c++; });
-          var score = c - d * 0.02;   // 선두를 너무 오래 놓치지 않게 약한 벌점
+          var score = c - d * 0.02;
           if (score > bestC) { bestC = score; bestD = d; }
         });
         camBiasTarget = bestD;
@@ -1206,18 +1264,40 @@
       var dcam = camBiasTarget - camBias;
       camBias += (dcam > 0 ? 1 : -1) * Math.min(Math.abs(dcam), 26 * Math.min(dt, 0.05));
       var focusB = (mode === "last" && sim.finished.length > 0) ? tail : lead;
+      if (phase === "idle" || phase === "count") {
+        // 출발 전에는 공들이 화면 가운데에 오도록 무리 중앙을 본다
+        var ms0 = live.map(function (B) { return B.s; }).sort(function (a, b) { return a - b; });
+        focusS = (ms0[0] + ms0[ms0.length - 1]) / 2;
+        var us0 = 0; live.forEach(function (B) { us0 += B.u; });
+        focusU = us0 / live.length;
+        focusSpd = 0;
+        hasFocus = true;
+        var c0 = curveAhead(focusS, 34);
+        curve = c0; tight = Math.min(1, c0.a / 0.011); sideSign = c0.m > 0.0015 ? -1 : c0.m < -0.0015 ? 1 : 0;
+        var bf0 = sampleFrame(clamp(focusS - 15 / trackLen, 0, 1)), lf0 = sampleFrame(clamp(focusS + 6 / trackLen, 0, 1));
+        var tPos0 = bf0.p.clone().addScaledVector(bf0.u, 7.6).addScaledVector(bf0.r, focusU * 0.3);
+        var tLook0 = lf0.p.clone().addScaledVector(lf0.u, 1.0).addScaledVector(lf0.r, focusU * 0.5);
+        if (!camPos || !camReady) { camPos = tPos0.clone(); camLook = tLook0.clone(); camReady = true; }
+        var kp0 = 1 - Math.exp(-7.5 * Math.min(dt, 0.05));
+        var kl0 = 1 - Math.exp(-10 * Math.min(dt, 0.05));
+        camPos.lerp(tPos0, kp0); camLook.lerp(tLook0, kl0);
+        camera.position.copy(camPos); camera.lookAt(camLook);
+        var fv = 58;
+        camFov += (fv - camFov) * Math.min(1, dt * 4);
+        if (Math.abs(camera.fov - camFov) > 0.05) { camera.fov = camFov; camera.updateProjectionMatrix(); }
+        renderer.render(scene, camera);
+        return;
+      }
       if (mode === "last" && sim.finished.length > 0) focusS = tail.s;
       else {
         var bs = lead.s - camBias / trackLen;
-        // 벌어졌을 때는 무리 가운데 쪽으로: 뒤쪽 공까지 화면에 남는다
         var medArr = live.map(function (B) { return B.s; }).sort(function (a, b) { return a - b; });
         var medS = medArr[Math.floor(medArr.length / 2)];
         focusS = bs + (medS - bs) * (0.8 * zoom);
       }
-      // 시점 중심 근처 공들의 평균 좌우 위치로 좌우 조준
       var nu = 0, su = 0;
       live.forEach(function (B) { if (Math.abs(B.s - focusS) < 16 / trackLen) { su += B.u; nu++; } });
-      focusU = nu ? su / nu : (packN ? packU / packN : focusB.u);
+      focusU = nu ? su / nu : focusB.u;
       focusSpd = focusB.vs;
       hasFocus = true;
     } else {
@@ -1227,13 +1307,12 @@
 
     var curve = curveAhead(focusS, 34);
     var tight = Math.min(1, curve.a / 0.011);
-    var sideSign = curve.m > 0.0015 ? -1 : curve.m < -0.0015 ? 1 : 0; // 휘는 쪽(안쪽)의 반대 = 바깥
-    var idle = phase === "idle";
+    var sideSign = curve.m > 0.0015 ? -1 : curve.m < -0.0015 ? 1 : 0;
+    var idle = phase === "idle" || phase === "count";
     var ending = !live.length;
-    // 더 멀리서: 뒤로 23~31유닛(무리가 벌어지면 최대 48), 위로 13.5~19.5유닛(최대 27)
-    var backDist = ending ? 17 : idle ? 26 : (23 + 8 * tight) * (1 + 0.5 * zoom);
-    var height = ending ? 9.5 : idle ? 13.5 : (13.5 + 6 * tight) * (1 + 0.36 * zoom);
-    var lookAhead = ending ? 8 : idle ? 24 : (14 + 6 * tight) * (1 + 0.26 * zoom);
+    var backDist = ending ? 17 : idle ? 17 : (23 + 8 * tight) * (1 + 0.5 * zoom);
+    var height = ending ? 9.5 : idle ? 8.5 : (13.5 + 6 * tight) * (1 + 0.36 * zoom);
+    var lookAhead = ending ? 8 : idle ? 9 : (14 + 6 * tight) * (1 + 0.26 * zoom);
     var sideOut = idle || ending ? 0 : sideSign * (3.0 + 2.4 * tight);
 
     camDbg.dist = backDist; camDbg.height = height; camDbg.zoom = zoom;
@@ -1245,7 +1324,6 @@
     var targetPos = bf.p.clone().addScaledVector(bf.u, height).addScaledVector(bf.r, sideOut + focusU * 0.25);
     var targetLook = lf.p.clone().addScaledVector(lf.u, ending ? 0.9 : 1.4).addScaledVector(lf.r, focusU * 0.4);
 
-    // 시야가 트랙/레일에 가리면 드론을 위로 올려서 내려다본다
     if (!idle) {
       for (var it = 0; it < 5 && rayBlocked(targetPos, targetLook, backS, lookS); it++) {
         targetPos.addScaledVector(bf.u, 3.0);
@@ -1267,65 +1345,99 @@
     renderer.render(scene, camera);
   }
 
+  // ---------------------------------------------------------------- 이름표 + 미니맵
   function drawOverlay() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
     if (!THREE || !sim) return;
 
-    // 공 이름표 (상위 3 + 꼴찌, 10명 이하는 전체)
-    var s = standings(), n = names.length, show = {};
-    if (n <= 10) s.forEach(function (w) { show[w] = 1; });
-    else { s.slice(0, 3).forEach(function (w) { show[w] = 1; }); show[s[n - 1]] = 1; }
-
-    // 화면에 보이는 공들의 원(중심·반지름 px) — 이름표가 공을 가리지 않게 하는 데 쓴다
-    var v = new THREE.Vector3(), vu = new THREE.Vector3();
+    // 모든 구슬 이름표: 겹쳐도 숨기지 않는다. 배경 없이 얇은 외곽선 + 진한 글씨.
+    // 공 위/옆 8방향 자리 중 겹치지 않는 곳에 붙이고(자리 기억으로 떨림 없이), 자리가 밀리면 가는 지시선을 긋는다.
+    var v = new THREE.Vector3(), vUp = new THREE.Vector3();
     var camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-    var circles = [];
+    var items = [], circles = [];
     ballMeshes.forEach(function (bm) {
       var B = bm.B;
-      if (B.done) return;
-      v.copy(bm.mesh.position).project(camera);
-      if (v.z > 1) return;
-      var cx = (v.x + 1) * 0.5 * cssW, cy = (1 - v.y) * 0.5 * cssH;
-      vu.copy(bm.mesh.position).addScaledVector(camUp, B.R).project(camera);
-      var rpx = Math.max(1, Math.abs(vu.y - v.y) * 0.5 * cssH);
-      circles.push({ who: B.who, x: cx, y: cy, r: rpx });
+      var pos = bm.mesh.position;
+      v.copy(pos).applyMatrix4(camera.matrixWorldInverse);
+      if (v.z > -0.4) return;                       // 카메라 뒤
+      v.copy(pos).project(camera);
+      if (v.z > 1) return;                          // far clip 밖
+      var x = (v.x + 1) * 0.5 * cssW, y = (1 - v.y) * 0.5 * cssH;
+      vUp.copy(pos).addScaledVector(camUp, B.R).project(camera);
+      var rpx = Math.max(1.2, Math.abs(vUp.y - v.y) * 0.5 * cssH);
+      if (x < -140 || x > cssW + 140 || y < -70 || y > cssH + 70) return;
+      circles.push({ x: x, y: y, r: rpx });
+      items.push({ B: B, x: x, y: y, r: rpx, d: camera.position.distanceTo(pos) });
     });
+    items.sort(function (a, b) { return b.d - a.d; });   // 먼 것부터 그려 가까운 이름표가 위로
     function hitsBall(x0, y0, x1, y1, c) {
       var nx = Math.max(x0, Math.min(c.x, x1)), ny = Math.max(y0, Math.min(c.y, y1));
       var dx = c.x - nx, dy = c.y - ny;
       return dx * dx + dy * dy < c.r * c.r;
     }
+    var DIRS = [[0, -1], [-0.8, -1], [0.8, -1], [-1, -0.15], [1, -0.15], [0, 1], [-0.8, 1], [0.8, 1]];
 
-    // 이름표: 흰 배경 없이 얇은 외곽선만, 공 윗면에서 살짝 위에 작게. 공이나 다른 이름표를 가리면 건너뛴다
-    ctx.font = "800 11px Pretendard Variable,Pretendard,sans-serif";
     ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
     ctx.lineJoin = "round"; ctx.lineCap = "round";
+    labelStats = [];
     var placed = [];
-    s.forEach(function (w) {
-      if (!show[w]) return;
-      var bm = null;
-      for (var i = 0; i < ballMeshes.length; i++) if (ballMeshes[i].B.who === w && !ballMeshes[i].B.done) { bm = ballMeshes[i]; break; }
-      if (!bm) return;
-      var B = bm.B, c = null;
-      for (var j = 0; j < circles.length; j++) if (circles[j].who === w) { c = circles[j]; break; }
-      if (!c) return;
-      var m = ctx.measureText(B.name), tw = m.width;
-      var asc = m.actualBoundingBoxAscent || 9, desc = m.actualBoundingBoxDescent || 2;
-      var bx = c.x, by = c.y - c.r - 3 - desc;   // 공 윗면에서 3px 위
-      var x0 = bx - tw / 2 - 2, x1 = bx + tw / 2 + 2, y0 = by - asc - 2, y1 = by + desc + 1;
-      if (x1 < 0 || x0 > cssW || y1 < 0 || y0 > cssH) return;
-      for (var k = 0; k < circles.length; k++) if (hitsBall(x0, y0, x1, y1, circles[k])) return;
-      for (var q = 0; q < placed.length; q++) {
-        var p = placed[q];
-        if (x0 < p.x1 && x1 > p.x0 && y0 < p.y1 && y1 > p.y0) return;
+    items.forEach(function (it) {
+      var B = it.B;
+      var fs = clamp(13.5 - it.d * 0.012, 9.5, 12.5);
+      ctx.font = "800 " + fs.toFixed(1) + "px Pretendard Variable,Pretendard,sans-serif";
+      var m = ctx.measureText(B.name);
+      var tw = m.width;
+      var asc = m.actualBoundingBoxAscent || fs * 0.78, desc = m.actualBoundingBoxDescent || fs * 0.22;
+      var fh = asc + desc;
+      var bw = tw + 5, bh = fh + 3;
+      var prefer = (B.lblSlot || 0) % DIRS.length, chosen = -1, rect = null;
+      for (var k = 0; k < DIRS.length; k++) {
+        var si = k === 0 ? prefer : (k <= prefer ? k - 1 : k);   // 기억한 자리부터
+        var dxx = DIRS[si][0], dyy = DIRS[si][1];
+        var cx = it.x + dxx * (it.r + bw / 2 + 2.5);
+        var cy = it.y + dyy * (it.r + bh / 2 + 2.5);
+        if (cx - bw / 2 < 2) cx = bw / 2 + 2;
+        if (cx + bw / 2 > cssW - 2) cx = cssW - bw / 2 - 2;
+        if (cy - bh / 2 < 2) cy = bh / 2 + 2;
+        if (cy + bh / 2 > cssH - 2) cy = cssH - bh / 2 - 2;
+        var x0 = cx - bw / 2, y0 = cy - bh / 2, x1 = cx + bw / 2, y1 = cy + bh / 2;
+        var bad = false;
+        for (var q = 0; q < placed.length && !bad; q++) {
+          var pr = placed[q];
+          if (x0 < pr.x1 && x1 > pr.x0 && y0 < pr.y1 && y1 > pr.y0) bad = true;
+        }
+        for (var c2 = 0; c2 < circles.length && !bad; c2++) if (hitsBall(x0, y0, x1, y1, circles[c2])) bad = true;
+        if (!bad) { chosen = si; rect = { x0: x0, y0: y0, x1: x1, y1: y1, cx: cx, cy: cy }; break; }
       }
-      placed.push({ x0: x0, y0: y0, x1: x1, y1: y1 });
-      ctx.lineWidth = 2.5; ctx.strokeStyle = "rgba(15,23,42,0.82)";
-      ctx.shadowColor = "rgba(15,23,42,0.28)"; ctx.shadowBlur = 2; ctx.shadowOffsetY = 1;
-      ctx.strokeText(B.name, bx, by);
-      ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-      ctx.fillStyle = B.col; ctx.fillText(B.name, bx, by);
+      if (!rect) {
+        // 30명이 한 덩어리로 몰린 순간: 그래도 숨기지 않고 기억한 자리에 그린다
+        var ddx2 = DIRS[prefer][0], ddy2 = DIRS[prefer][1];
+        var cx2 = clamp(it.x + ddx2 * (it.r + bw / 2 + 2.5), bw / 2 + 2, cssW - bw / 2 - 2);
+        var cy2 = clamp(it.y + ddy2 * (it.r + bh / 2 + 2.5), bh / 2 + 2, cssH - bh / 2 - 2);
+        rect = { x0: cx2 - bw / 2, y0: cy2 - bh / 2, x1: cx2 + bw / 2, y1: cy2 + bh / 2, cx: cx2, cy: cy2 };
+        chosen = prefer;
+      }
+      B.lblSlot = chosen < 0 ? prefer : chosen;
+      placed.push(rect);
+
+      // 공에서 이름표까지 가는 가는 지시선(멀리 밀렸을 때만)
+      var ex = rect.cx - it.x, ey = rect.cy - it.y, el = Math.sqrt(ex * ex + ey * ey) || 1;
+      if (el > it.r + 7) {
+        ctx.strokeStyle = "rgba(20,32,48,0.3)"; ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(it.x + (ex / el) * (it.r + 1.5), it.y + (ey / el) * (it.r + 1.5));
+        ctx.lineTo(it.x + (ex / el) * (el - bh * 0.35), it.y + (ey / el) * (el - bh * 0.35));
+        ctx.stroke();
+      }
+      var tx = rect.cx, ty = rect.y0 + 1.5 + asc;
+      ctx.lineWidth = 3.2; ctx.strokeStyle = "rgba(255,255,255,0.95)";
+      ctx.strokeText(B.name, tx, ty);
+      ctx.lineWidth = 1.0; ctx.strokeStyle = "rgba(20,32,48,0.5)";
+      ctx.strokeText(B.name, tx, ty);
+      ctx.fillStyle = "#141f2e";
+      ctx.fillText(B.name, tx, ty);
+      labelStats.push(B.name);
     });
 
     // 우측 미니맵
@@ -1406,10 +1518,10 @@
 
   function frame(ts) {
     var dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016; lastTs = ts;
-    if (sim) {
+    if (sim && !paused) {
       acc += dt;
       var k = 0;
-      while (acc >= STEP && k < 6) { stepSim(STEP); acc -= STEP; k++; }
+      while (acc >= STEP && k < 6) { simStep(STEP); acc -= STEP; k++; }
       if (k === 6) acc = 0;
       if (phase === "run") { decide(); updateRank(ts); }
       confetti.forEach(function (c) { c.x += c.vx; c.y += c.vy; c.vy += 0.22; c.vx *= 0.99; c.r += c.vr; c.life -= dt * 0.4; });
@@ -1425,13 +1537,31 @@
     if (!running) { running = true; lastTs = 0; requestAnimationFrame(frame); }
   }
 
+  // ---------------------------------------------------------------- 씬 구성(레이스마다)
   function build() {
     assign();
     sim = createSim();
     decided = null; finCount = 0; confetti = []; camPos = null; camLook = null; camReady = false;
     camBias = 0; camBiasTarget = 0; camBiasT = 0;
     rebuildMeshes();
+    updateObs(0);
   }
+
+  function clearDynamic() {
+    obsMeshes.forEach(function (om) { scene.remove(om.mesh); disposeGeo(om.mesh, false); });
+    ballMeshes.forEach(function (bm) { scene.remove(bm.mesh); disposeGeo(bm.mesh, true); });
+    obsMeshes = []; ballMeshes = []; obsByBody = {};
+    simBodies.forEach(function (b) { world.removeBody(b); });
+    simBodies = [];
+  }
+
+  function rebuildMeshes() {
+    if (!THREE || !scene || !sim || !world) return;
+    clearDynamic();
+    sim.obs.forEach(function (o) { buildObstacle(o); });
+    sim.balls.forEach(buildBall);
+  }
+
   function preview() {
     if (busy()) return;
     phase = "idle";
@@ -1456,10 +1586,17 @@
       setTimeout(function () {
         cntEl.textContent = s; cntEl.className = "rcount on" + (s === "GO!" ? " go" : "");
         buzz(s === "GO!" ? 60 : 15);
-        if (s === "GO!") { sim.started = true; phase = "run"; }
+        if (s === "GO!") {
+          sim.started = true; phase = "run";
+          sim.balls.forEach(function (B) {
+            var f = sampleFrame(B.s);
+            B.body.wakeUp();
+            B.body.velocity.set(f.t.x * 7, 0, f.t.z * 7);
+          });
+        }
       }, 200 + k * 700);
     });
-    setTimeout(function () { cntEl.className = "rcount"; }, 200 + 3 * 700 + 650);
+    setTimeout(function () { cntEl.className = "rcount"; }, 200 + 3 * 700 + 550);
   }
 
   goBtn.addEventListener("click", start);
@@ -1493,18 +1630,59 @@
   if (window.ResizeObserver) new ResizeObserver(fit).observe(stage);
   else window.addEventListener("resize", fit);
 
-  // 검증용 내부 상태 노출 (화면·동작에는 영향 없음)
+  // ---------------------------------------------------------------- 검증용 훅
+  function summary() {
+    if (!sim) return null;
+    var live = sim.balls.filter(function (B) { return !B.done; });
+    var hs = sim.balls.map(function (B) { return B.h; });
+    return {
+      t: +sim.t.toFixed(2), started: sim.started, finished: sim.finished.length, live: live.length,
+      times: sim.balls.filter(function (B) { return B.done; }).map(function (B) { return { n: B.name, t: +B.time.toFixed(1) }; })
+        .sort(function (a, b) { return a.t - b.t; }),
+      minH: +Math.min.apply(null, hs).toFixed(2), maxH: +Math.max.apply(null, hs).toFixed(2),
+      offTrack: sim.balls.filter(function (B) { return B.h < -1 || Math.abs(B.u) > HW; }).map(function (B) { return B.name; }),
+      respawns: sim.respawns,
+      hits: sim.hitCount
+    };
+  }
   window.__droneRace = {
     sim: function () { return sim; },
     phase: function () { return phase; },
     cam: function () { return { fov: camera ? camera.fov : 0, dist: camDbg.dist, height: camDbg.height, zoom: camDbg.zoom }; },
     stats: function () { return sim ? sim.hitCount : {}; },
-    tracks: function () { return trackLen; }
+    tracks: function () { return trackLen; },
+    labels: function () { return { at: sim ? +sim.t.toFixed(2) : 0, n: labelStats.length, names: labelStats.slice() }; },
+    bodies: function () { return world ? world.bodies.length : 0; },
+    pause: function (v) { paused = !!v; if (!v) wake(1200); return paused; },
+    summary: summary,
+    tune: function (o) {
+      if (o && o.target != null) TARGET_SPEED = o.target;
+      if (o && o.thrust != null) THRUST = o.thrust;
+      return { target: TARGET_SPEED, thrust: THRUST, grav: GRAV };
+    },
+    headless: function (sec) {
+      if (!sim) return null;
+      sim.started = true;
+      sim.balls.forEach(function (B) {
+        var f = sampleFrame(B.s);
+        B.body.wakeUp();
+        B.body.velocity.set(f.t.x * 7, 0, f.t.z * 7);
+      });
+      var n = Math.round(sec / STEP);
+      for (var i = 0; i < n; i++) simStep(STEP);
+      return summary();
+    }
   };
 
-  // Three.js 동적 로드 및 3D 씬 초기화
-  import("https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js").then(function (T) {
-    THREE = T;
+  // ---------------------------------------------------------------- 부팅: three.js + cannon-es (전부 로컬 파일)
+  var SELF = (document.currentScript && document.currentScript.src) || "";
+  var JSBASE = SELF ? SELF.replace(/[?#].*$/, "").replace(/[^\/]*$/, "") : "";
+  Promise.all([
+    import(JSBASE + "vendor/three.module.js"),
+    import(JSBASE + "vendor/cannon-es.js")
+  ]).then(function (mods) {
+    var T = mods[0], C = mods[1];
+    THREE = T; CANNON = C;
     glc = document.createElement("canvas"); glc.className = "rgl"; glc.setAttribute("aria-hidden", "true");
     stage.insertBefore(glc, cv);
     renderer = new T.WebGLRenderer({ canvas: glc, antialias: true, powerPreference: "high-performance" });
@@ -1519,7 +1697,6 @@
     sun.position.set(40, 80, 30);
     scene.add(hemi, sun);
     stage.classList.add("is3d");
-    // GPU가 컨텍스트를 잃었다 되찾으면(메모리 압박) 배경·그림자를 다시 세팅하고 다시 그린다
     glc.addEventListener("webglcontextlost", function (e) { e.preventDefault(); }, false);
     glc.addEventListener("webglcontextrestored", function () {
       try {
@@ -1528,16 +1705,20 @@
         renderer.shadowMap.enabled = true;
         camReady = false; camPos = null; camLook = null;
         if (trackRoot) { scene.remove(trackRoot); disposeGeo(trackRoot, false); trackRoot = null; }
-        MAT = {}; gateMesh = null;
+        MATS = null; gateMesh = null;
         buildTrackGeometry();
-        rebuildMeshes();
         fit(); wake(1500);
       } catch (err) {}
     }, false);
     buildSpline(T);
     buildTrackGeometry();
+    initWorld();
     fit();
     build();
     wake(1500);
+  }).catch(function (err) {
+    if (window.console) console.error("드론 레이스 3D 로드 실패", err);
+    var hint = el.querySelector(".rhint");
+    if (hint) hint.textContent = "3D 화면을 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.";
   });
 })();
