@@ -309,14 +309,14 @@
       var cf = sampleFrame(rand());
       var side = rand() < 0.5 ? -1 : 1;
       var high = ci % 3 === 0;
-      var off = high ? 95 + rand() * 200 : 34 + rand() * 130;
-      var drop = high ? -(26 + rand() * 85) : 42 + rand() * 70;
+      var off = high ? 110 + rand() * 210 : 58 + rand() * 140;
+      var drop = high ? -(30 + rand() * 90) : 52 + rand() * 80;
       var bx = cf.p.x + cf.r.x * side * off + cf.t.x * (rand() - 0.5) * 50;
       var by = cf.p.y - drop;
       var bz = cf.p.z + cf.r.z * side * off + cf.t.z * (rand() - 0.5) * 50;
       for (var pj = 0; pj < PER; pj++) {
         posC.set(bx + (rand() - 0.5) * 22, by + (rand() - 0.5) * 6, bz + (rand() - 0.5) * 22);
-        scC.set(7 + rand() * 12, 3 + rand() * 3.5, 7 + rand() * 12);
+        scC.set(6 + rand() * 9, 2.6 + rand() * 3, 6 + rand() * 9);
         eC.set(0, rand() * 6.283, 0);
         qC.setFromEuler(eC);
         mtxC.compose(posC, qC, scC);
