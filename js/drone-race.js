@@ -1431,7 +1431,7 @@ trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
       return dx * dx + dy * dy < c.r * c.r;
     }
     function clampRect(cx, cy, bw, bh) {
-      cx = clamp(cx, RIGHT + bw / 2, cssW - SIDE - bw / 2);
+      cx = clamp(cx, RIGHT + bw / 2, cssW - RIGHT - bw / 2);
       cy = clamp(cy, TOP + bh / 2, cssH - BOT - bh / 2);
       return { x0: cx - bw / 2, y0: cy - bh / 2, x1: cx + bw / 2, y1: cy + bh / 2, cx: cx, cy: cy };
     }
@@ -1526,7 +1526,7 @@ trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
       });
       if (cur.length) rows.push(cur);
       // 안내 알약(아래 16px)이 있을 때는 그 위로 비켜 그린다
-      var baseY = cssH - ((phase === "idle" || phase === "count") ? 58 : (phase === "done" ? 8 : 5)) - chipH / 2;
+      var baseY = cssH - ((phase === "idle" || phase === "count") ? 58 : 5) - chipH / 2;
       for (var ri2 = rows.length - 1, yy = baseY; ri2 >= 0; ri2--, yy -= chipH + 4) {
         var row = rows[ri2], total = 0;
         row.forEach(function (c) { total += c.w + 4; });
