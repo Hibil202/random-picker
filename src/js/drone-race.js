@@ -1654,6 +1654,7 @@
     labels: function () { return { at: sim ? +sim.t.toFixed(2) : 0, n: labelStats.length, names: labelStats.slice() }; },
     bodies: function () { return world ? world.bodies.length : 0; },
     pause: function (v) { paused = !!v; if (!v) wake(1200); return paused; },
+    renderOnce: function () { if (THREE && sim) { sync3D(1 / 60); drawOverlay(); } return sim ? +sim.t.toFixed(2) : 0; },
     summary: summary,
     tune: function (o) {
       if (o && o.target != null) TARGET_SPEED = o.target;
