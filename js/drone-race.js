@@ -1525,13 +1525,21 @@ trackCurve = new T.CatmullRomCurve3(pts, false, "catmullrom", 0.5);
         curW += w + 4;
       });
       if (cur.length) rows.push(cur);
+      // 한 줄 총폭이 화면을 넘으면 반으로 쪼갠다(칩이 화면 밖으로 잘리지 않게)
+      var rowTot = function (r) { var t = 0; r.forEach(function (c) { t += c.w + 4; }); return t - 4; };
+      for (var gi = rows.length - 1; gi >= 0; gi--) {
+        if (rowTot(rows[gi]) > maxW && rows[gi].length > 1) {
+          var half = Math.ceil(rows[gi].length / 2);
+          rows.splice(gi, 1, rows[gi].slice(half), rows[gi].slice(0, half));
+        }
+      }
       // 안내 알약(아래 16px)이 있을 때는 그 위로 비켜 그린다
       var baseY = cssH - ((phase === "idle" || phase === "count") ? 58 : 5) - chipH / 2;
       for (var ri2 = rows.length - 1, yy = baseY; ri2 >= 0; ri2--, yy -= chipH + 4) {
         var row = rows[ri2], total = 0;
         row.forEach(function (c) { total += c.w + 4; });
         total -= 4;
-        var xx = clamp(cssW / 2 - total / 2, RIGHT + 4, cssW - SIDE - total - 4);
+        var xx = clamp(cssW / 2 - total / 2, RIGHT + 4, Math.max(RIGHT + 4, cssW - RIGHT - total));
         row.forEach(function (c) {
           var B3 = c.o.B;
           ctx.fillStyle = "rgba(255,255,255,0.92)";
