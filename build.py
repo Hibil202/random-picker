@@ -98,8 +98,11 @@ def coupang_html():
     c = CFG.get("coupang") or {}
     if not c.get("banner_id"):
         return ""
-    opts = json.dumps({"id": int(c["banner_id"]), "template": "carousel", "trackingCode": c["tracking_code"],
-                       "height": "140", "tsource": ""})
+    opts = {"id": int(c["banner_id"]), "template": "carousel", "trackingCode": c["tracking_code"],
+            "height": "140", "tsource": ""}
+    if c.get("sub_id"):
+        opts["subId"] = c["sub_id"]  # 채널 아이디(유입 구분: webapp01)
+    opts = json.dumps(opts)
     # 화면 폭에 맞춰 배너 너비를 정함(최대 680). 쿠팡 스크립트는 이 자리에 배너를 끼워 넣음.
     return ('<section class="cp" aria-label="쿠팡 상품"><p class="cp-t">%s</p><div class="cp-b">'
             '<script src="https://ads-partners.coupang.com/g.js"></script>'
